@@ -4,10 +4,25 @@ import { generateArtwork } from "../../../lib/aiService";
 export async function POST(request) {
   try {
     const body = await request.json();
-    const { prompt, style, attempt } = body || {};
+    const {
+      prompt,
+      style,
+      attempt,
+      useMagicPrompt = true,
+      customEnhancedPrompt = "",
+      hasUserLogo = false,
+      hasUserProduct = false,
+    } = body || {};
 
-    // Rate limit disabled while in testing/checking mode (re-enable in Phase 7)
-    const result = await generateArtwork({ prompt, style, attempt });
+    const result = await generateArtwork({
+      prompt,
+      style,
+      attempt,
+      useMagicPrompt,
+      customEnhancedPrompt,
+      hasUserLogo,
+      hasUserProduct,
+    });
 
     if (!result.ok) {
       return NextResponse.json(
@@ -19,6 +34,8 @@ export async function POST(request) {
     return NextResponse.json({
       imageUrl: result.imageUrl,
       designPack: result.designPack,
+      enhancedPrompt: result.enhancedPrompt,
+      usedMagicPrompt: result.usedMagicPrompt,
       mode: result.mode,
       provider: result.provider || result.mode,
     });

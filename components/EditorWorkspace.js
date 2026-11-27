@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useRef } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import LayersPanel from "./LayersPanel";
@@ -66,14 +66,27 @@ export default function EditorWorkspace() {
   // Workspace mode: "ai" (prompt-first result view) or "edit" (full manual layer editor)
   const [workspaceMode, setWorkspaceMode] = useState("ai");
   const [hasGeneratedDesign, setHasGeneratedDesign] = useState(false);
+  const [toolMode, setToolMode] = useState("select"); // "select" | "hand" | "zoom"
 
-  // AI artwork state
+  // AI artwork & Magic Prompt state
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiStyle, setAiStyle] = useState("Modern");
+  const [useMagicPrompt, setUseMagicPrompt] = useState(true);
+  const [enhancedPrompt, setEnhancedPrompt] = useState("");
+  const [showEnhancedPrompt, setShowEnhancedPrompt] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiPreviewUrl, setAiPreviewUrl] = useState(null);
   const [aiDesignPack, setAiDesignPack] = useState(null);
   const [aiAttempt, setAiAttempt] = useState(0);
+
+  // Optional user-uploaded brand assets & lighting
+  const [userLogoUrl, setUserLogoUrl] = useState(null);
+  const [userProductUrl, setUserProductUrl] = useState(null);
+  const [userLighting, setUserLighting] = useState(null);
+  const [relighting, setRelighting] = useState(false);
+  const userLogoInputRef = useRef(null);
+  const userProductInputRef = useRef(null);
+  const pendingSetupRef = useRef(null);
 
   // Custom box size (die-cut by size) state
   const [boxLength, setBoxLength] = useState("100");
@@ -90,21 +103,32 @@ export default function EditorWorkspace() {
   const [previewBoxUrl, setPreviewBoxUrl] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
 
-  const handleShapeLoaded = useCallback((shape) => {
-    setStatusMsg(`Loaded ${shape.name}`);
-  }, []);
-
   const handleZoomIn = () => {
-    setZoom((prev) => Math.min(Number((prev + 0.15).toFixed(2)), 2.5));
+    setZoom((prev) => Math.min(Number((prev + 0.2).toFixed(2)), 4));
   };
 
   const handleZoomOut = () => {
-    setZoom((prev) => Math.max(Number((prev - 0.15).toFixed(2)), 0.4));
+    setZoom((prev) => Math.max(Number((prev - 0.2).toFixed(2)), 0.4));
   };
 
   const handleZoomFit = () => {
     setZoom(1);
+    canvasRef.current?.resetView();
   };
+
+  // Keyboard shortcuts V (Select), H (Hand), Z (Zoom)
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      const k = e.key.toLowerCase();
+      if (k === "v") setToolMode("select");
+      if (k === "h") setToolMode("hand");
+      if (k === "z") setToolMode("zoom");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const handleOpenPreview = () => {
     const flatUrl = canvasRef.current?.exportDataURL(true, 1.5);
@@ -152,64 +176,180 @@ export default function EditorWorkspace() {
     canvasRef.current?.setBackgroundColor(color);
   };
 
-  const handleGenerateArtwork = async (nextAttempt = 0) => {
-    const cleanPrompt = aiPrompt.trim();
-    if (!cleanPrompt) {
-      setErrorMsg("Please describe your design first.");
-      return;
-    }
-    if (cleanPrompt.length > 300) {
-      setErrorMsg("Your description is too long. Keep it under 300 characters.");
-      return;
-    }
-
-    setErrorMsg(null);
-    setAiLoading(true);
-
-    try {
-      const res = await fetch("/api/ai", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: cleanPrompt,
-          style: aiStyle,
-          attempt: nextAttempt,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(
-          data?.error || "AI is busy. You can still design with your own images."
-        );
+  const runFullGeneration = useCallback(
+    async ({
+      promptText,
+      styleChoice,
+      nextAttempt = 0,
+      magic = true,
+      customEnhanced = "",
+      logoUrl = null,
+      productUrl = null,
+      lighting = null,
+    }) => {
+      const cleanPrompt = (promptText || "").trim();
+      if (!cleanPrompt) {
+        setErrorMsg("Please describe your design first.");
+        return;
+      }
+      if (cleanPrompt.length > 500) {
+        setErrorMsg("Your description is too long. Keep it under 500 characters.");
         return;
       }
 
-      setAiPreviewUrl(data.imageUrl);
-      setAiDesignPack(data.designPack || null);
-      setAiAttempt(nextAttempt);
+      setErrorMsg(null);
+      setAiLoading(true);
 
-      // Automatically build the complete multi-layer box design right on the canvas
-      if (data.designPack) {
-        await canvasRef.current?.applyFullAIDesign(data.designPack);
-        setHasGeneratedDesign(true);
-        if (data.designPack?.plan?.productName) {
-          setProjectName(data.designPack.plan.productName);
+      try {
+        const res = await fetch("/api/ai", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: cleanPrompt,
+            style: styleChoice,
+            attempt: nextAttempt,
+            useMagicPrompt: magic,
+            customEnhancedPrompt: customEnhanced,
+            hasUserLogo: Boolean(logoUrl),
+            hasUserProduct: Boolean(productUrl),
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          setErrorMsg(
+            data?.error || "AI is busy. You can still design with your own images."
+          );
+          return;
         }
-        setStatusMsg(
-          data.mode === "mock"
-            ? "Sample multi-layer box ready (click Edit Mode to customize)"
-            : `Full ${data.provider || "AI"} box design ready`
-        );
-      } else if (data.imageUrl) {
-        await canvasRef.current?.setArtworkBackground(data.imageUrl);
-        setHasGeneratedDesign(true);
-        setStatusMsg("AI artwork placed inside die-cut");
+
+        setAiPreviewUrl(data.imageUrl);
+        setAiDesignPack(data.designPack || null);
+        setEnhancedPrompt(data.enhancedPrompt || "");
+        setAiAttempt(nextAttempt);
+
+        if (data.designPack) {
+          await canvasRef.current?.applyFullAIDesign(data.designPack, {
+            logoDataUrl: logoUrl,
+            productDataUrl: productUrl,
+            lighting,
+          });
+          setHasGeneratedDesign(true);
+          if (data.designPack?.plan?.productName) {
+            setProjectName(data.designPack.plan.productName);
+          }
+          setStatusMsg(
+            data.mode === "mock"
+              ? "Sample Swiss-grid box ready (click Edit Mode to customize)"
+              : `Full ${data.provider || "AI"} box design ready`
+          );
+        } else if (data.imageUrl) {
+          await canvasRef.current?.setArtworkBackground(data.imageUrl);
+          setHasGeneratedDesign(true);
+          setStatusMsg("AI artwork placed inside die-cut");
+        }
+      } catch {
+        setErrorMsg("AI is busy. You can still design with your own images.");
+      } finally {
+        setAiLoading(false);
+      }
+    },
+    []
+  );
+
+  // Pick up guided setup from /create if the user came from there
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem("packforge_setup");
+      if (!raw) return;
+      sessionStorage.removeItem("packforge_setup");
+      const setup = JSON.parse(raw);
+
+      if (setup.prompt) setAiPrompt(setup.prompt);
+      if (setup.style) setAiStyle(setup.style);
+      if (typeof setup.useMagicPrompt === "boolean") {
+        setUseMagicPrompt(setup.useMagicPrompt);
+      }
+      if (setup.logoDataUrl) setUserLogoUrl(setup.logoDataUrl);
+      if (setup.productDataUrl) setUserProductUrl(setup.productDataUrl);
+      if (setup.lighting) setUserLighting(setup.lighting);
+      if (setup.flatDimensions) setFlatDimensions(setup.flatDimensions);
+
+      pendingSetupRef.current = setup;
+      if (setup.selectedShape) {
+        setSelectedShape(setup.selectedShape);
       }
     } catch {
-      setErrorMsg("AI is busy. You can still design with your own images.");
+      // Ignore invalid setup payload
+    }
+  }, []);
+
+  const handleShapeLoaded = useCallback(
+    (shape) => {
+      setStatusMsg(`Loaded ${shape.name}`);
+      const pending = pendingSetupRef.current;
+      if (pending && pending.prompt) {
+        pendingSetupRef.current = null;
+        runFullGeneration({
+          promptText: pending.prompt,
+          styleChoice: pending.style || "Modern",
+          nextAttempt: 0,
+          magic: pending.useMagicPrompt !== false,
+          logoUrl: pending.logoDataUrl || null,
+          productUrl: pending.productDataUrl || null,
+          lighting: pending.lighting || null,
+        });
+      }
+    },
+    [runFullGeneration]
+  );
+
+  const handleGenerateArtwork = async (nextAttempt = 0, customEnhanced = "") => {
+    await runFullGeneration({
+      promptText: aiPrompt,
+      styleChoice: aiStyle,
+      nextAttempt,
+      magic: useMagicPrompt,
+      customEnhanced,
+      logoUrl: userLogoUrl,
+      productUrl: userProductUrl,
+      lighting: userLighting,
+    });
+  };
+
+  const handleRelightSelected = async () => {
+    if (!userProductUrl && !selectedItem) return;
+    const sourceUrl = userProductUrl;
+    if (!sourceUrl) {
+      setErrorMsg(
+        "AI relighting works on your uploaded product photo. Use the Lighting sliders above for any image on the canvas."
+      );
+      return;
+    }
+    setErrorMsg(null);
+    setRelighting(true);
+    try {
+      const res = await fetch("/api/relight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageDataUrl: sourceUrl,
+          style: aiStyle,
+          lighting: "Studio Bright",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data?.error || "Could not match lighting right now.");
+        return;
+      }
+      setUserProductUrl(data.imageUrl);
+      await canvasRef.current?.replaceSelectedImage(data.imageUrl);
+      setStatusMsg("Matched product lighting to box style");
+    } catch {
+      setErrorMsg("Could not match lighting right now.");
     } finally {
-      setAiLoading(false);
+      setRelighting(false);
     }
   };
 
@@ -304,6 +444,13 @@ export default function EditorWorkspace() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <Link
+            href="/create"
+            className="hidden sm:inline-block px-3 py-1.5 rounded-[12px] bg-white border border-primary/15 text-xs font-semibold text-primary hover:border-primary transition"
+          >
+            New Setup
+          </Link>
+
           {/* Prompt-first AI Mode vs Full Edit Mode switch */}
           <div className="flex items-center bg-panel rounded-[12px] p-1 border border-primary/10">
             <button
@@ -482,12 +629,134 @@ export default function EditorWorkspace() {
 
             <textarea
               rows={3}
-              maxLength={300}
+              maxLength={400}
               value={aiPrompt}
               onChange={(e) => setAiPrompt(e.target.value)}
               placeholder="Describe your product box (e.g. Golden butter biscuit box for Mama's Bakery with chocolate chips)"
               className="w-full rounded-[12px] border border-primary/20 bg-white px-3 py-2 text-xs text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary resize-none"
             />
+
+            {/* Optional Logo & Product Upload right inside AI Designer */}
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                ref={userLogoInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  if (f.size > 2 * 1024 * 1024) {
+                    setErrorMsg("Logo must be under 2 MB.");
+                    return;
+                  }
+                  const r = new FileReader();
+                  r.onload = () => typeof r.result === "string" && setUserLogoUrl(r.result);
+                  r.readAsDataURL(f);
+                }}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  userLogoUrl ? setUserLogoUrl(null) : userLogoInputRef.current?.click()
+                }
+                className={`py-1.5 px-2 rounded-[10px] text-[11px] font-semibold border cursor-pointer truncate ${
+                  userLogoUrl
+                    ? "bg-primary/10 border-primary text-primary"
+                    : "bg-white border-primary/15 text-ink/80 hover:border-primary"
+                }`}
+              >
+                {userLogoUrl ? "Logo Ready (Clear)" : "+ Your Logo"}
+              </button>
+
+              <input
+                ref={userProductInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  if (f.size > 3 * 1024 * 1024) {
+                    setErrorMsg("Product photo must be under 3 MB.");
+                    return;
+                  }
+                  const r = new FileReader();
+                  r.onload = () => typeof r.result === "string" && setUserProductUrl(r.result);
+                  r.readAsDataURL(f);
+                }}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  userProductUrl ? setUserProductUrl(null) : userProductInputRef.current?.click()
+                }
+                className={`py-1.5 px-2 rounded-[10px] text-[11px] font-semibold border cursor-pointer truncate ${
+                  userProductUrl
+                    ? "bg-primary/10 border-primary text-primary"
+                    : "bg-white border-primary/15 text-ink/80 hover:border-primary"
+                }`}
+              >
+                {userProductUrl ? "Product Ready (Clear)" : "+ Product Photo"}
+              </button>
+            </div>
+
+            {/* Magic Prompt toggle + View AI Prompt */}
+            <div className="bg-white rounded-[12px] p-2.5 border border-primary/10 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-primary">
+                  Magic Prompt: {useMagicPrompt ? "ON" : "OFF"}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {enhancedPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => setShowEnhancedPrompt((v) => !v)}
+                      className="text-[11px] text-primary underline cursor-pointer"
+                    >
+                      {showEnhancedPrompt ? "Hide AI prompt" : "View AI prompt"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setUseMagicPrompt((v) => !v)}
+                    className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border cursor-pointer ${
+                      useMagicPrompt
+                        ? "bg-primary text-white border-primary"
+                        : "bg-panel text-ink border-primary/20"
+                    }`}
+                  >
+                    {useMagicPrompt ? "Stop Magic" : "Use Magic"}
+                  </button>
+                </div>
+              </div>
+              <p className="text-[10px] text-ink/65 leading-snug">
+                {useMagicPrompt
+                  ? "Short prompts are expanded into a full creative brief so the box looks pro."
+                  : "Using your exact prompt words without extra expansion."}
+              </p>
+
+              {showEnhancedPrompt && enhancedPrompt && (
+                <div className="space-y-1.5 pt-1 border-t border-primary/10">
+                  <textarea
+                    rows={3}
+                    value={enhancedPrompt}
+                    onChange={(e) => setEnhancedPrompt(e.target.value)}
+                    className="w-full rounded-lg border border-primary/20 bg-bg px-2 py-1.5 text-[11px] text-ink resize-none focus:outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() => handleGenerateArtwork(aiAttempt + 1, enhancedPrompt)}
+                    className="w-full py-1 rounded-lg bg-primary text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    Re-run with this exact AI brief
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* 5 style buttons */}
             <div className="flex flex-wrap gap-1.5">
@@ -618,14 +887,54 @@ export default function EditorWorkspace() {
             workspaceMode === "ai" ? "lg:col-span-8" : "lg:col-span-6"
           } order-1 lg:order-2 flex flex-col items-center gap-3`}
         >
-          {/* Toolbar: Undo/Redo + Zoom */}
+          {/* Toolbar: Photoshop Tools (Select / Hand / Zoom) + Undo/Redo + Zoom */}
           <div className="w-full flex flex-wrap items-center justify-between gap-2 bg-panel rounded-[12px] px-4 py-2.5 border border-primary/10">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Select / Hand / Zoom tools */}
+              <div className="flex items-center bg-white rounded-[10px] p-0.5 border border-primary/15 mr-1">
+                <button
+                  type="button"
+                  onClick={() => setToolMode("select")}
+                  title="Select & Move (V)"
+                  className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition cursor-pointer ${
+                    toolMode === "select"
+                      ? "bg-primary text-white"
+                      : "text-ink/80 hover:text-primary"
+                  }`}
+                >
+                  Select
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setToolMode("hand")}
+                  title="Hand / Pan Tool (H or hold Spacebar)"
+                  className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition cursor-pointer ${
+                    toolMode === "hand"
+                      ? "bg-primary text-white"
+                      : "text-ink/80 hover:text-primary"
+                  }`}
+                >
+                  Hand
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setToolMode("zoom")}
+                  title="Zoom Tool (Z — click to zoom in, Alt+click to zoom out)"
+                  className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition cursor-pointer ${
+                    toolMode === "zoom"
+                      ? "bg-primary text-white"
+                      : "text-ink/80 hover:text-primary"
+                  }`}
+                >
+                  Zoom
+                </button>
+              </div>
+
               <button
                 type="button"
                 onClick={() => canvasRef.current?.undo()}
                 disabled={!historyState.canUndo}
-                className="px-3 py-1.5 rounded-[12px] bg-white border border-primary/15 text-xs sm:text-sm font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-primary transition cursor-pointer disabled:cursor-not-allowed"
+                className="px-2.5 py-1.5 rounded-[12px] bg-white border border-primary/15 text-xs font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-primary transition cursor-pointer disabled:cursor-not-allowed"
               >
                 Undo
               </button>
@@ -633,11 +942,11 @@ export default function EditorWorkspace() {
                 type="button"
                 onClick={() => canvasRef.current?.redo()}
                 disabled={!historyState.canRedo}
-                className="px-3 py-1.5 rounded-[12px] bg-white border border-primary/15 text-xs sm:text-sm font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-primary transition cursor-pointer disabled:cursor-not-allowed"
+                className="px-2.5 py-1.5 rounded-[12px] bg-white border border-primary/15 text-xs font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-primary transition cursor-pointer disabled:cursor-not-allowed"
               >
                 Redo
               </button>
-              <span className="hidden sm:inline text-xs text-ink/70 ml-1">
+              <span className="hidden xl:inline text-xs text-ink/70 ml-1 truncate max-w-[200px]">
                 {statusMsg || "Ready"}
               </span>
             </div>
@@ -683,6 +992,8 @@ export default function EditorWorkspace() {
             ref={canvasRef}
             selectedShape={selectedShape}
             zoom={zoom}
+            toolMode={toolMode}
+            onZoomChange={setZoom}
             onShapeLoaded={handleShapeLoaded}
             onError={setErrorMsg}
             onLayersChange={setLayers}
@@ -721,6 +1032,11 @@ export default function EditorWorkspace() {
             onUpdateProp={(prop, val) =>
               canvasRef.current?.updateSelectedProp(prop, val)
             }
+            onApplyLighting={(lighting) =>
+              canvasRef.current?.applyImageLighting(lighting)
+            }
+            onRelightImage={handleRelightSelected}
+            relighting={relighting}
             onDeleteSelected={() => canvasRef.current?.deleteSelected()}
             onSelectLayer={(id) => canvasRef.current?.selectLayer(id)}
             onToggleLock={(id) => canvasRef.current?.toggleLockLayer(id)}
@@ -742,7 +1058,10 @@ export default function EditorWorkspace() {
         isOpen={exportOpen}
         onClose={() => setExportOpen(false)}
         onGetExportDataUrl={(includeDieCut) =>
-          canvasRef.current?.exportDataURL(includeDieCut, 2)
+          canvasRef.current?.exportDataURL(includeDieCut, 3)
+        }
+        onGetExportSvg={(includeDieCut, forPdf) =>
+          canvasRef.current?.exportVectorSVG(includeDieCut, forPdf)
         }
         flatDimensions={flatDimensions}
         projectName={projectName || selectedShape?.name || "packforge-design"}

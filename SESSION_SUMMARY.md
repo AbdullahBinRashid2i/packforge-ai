@@ -7,9 +7,10 @@
 4. **API Keys & Billing:**
    - Added `DIECUT_API_KEY` (Sandbox) and tested real Die-Cut API.
    - Tested Google Gemini image generation (`limit: 0` on free tier), Pollinations (`402`), and Hugging Face (`402`), and hit Google Cloud card verification error `OR_BACR2_31`.
-   - Added **OpenAI `gpt-image-1-mini`** (`1536x1024`, `medium` quality) + **`gpt-4.1-mini`** structured multi-layer packaging planner so one prompt generates the **entire product box** (seamless background, transparent-background hero product illustration, transparent-background brand logo, and panel-oriented text across Front, Back, Left/Right Sides rotated `-90°`/`+90°`, and Top Tuck Flap rotated `180°`), with automatic fallback to **free Gemini SVG pattern generation**.
-   - Built **exact die-cut silhouette clipping** (`lib/dieCutMask.js`) so backgrounds, illustrations, and text cut cleanly along the exact die-cut perimeter (including real Dielines API SVGs with `pt` units and `viewBox` offsets).
-   - Added **AI Designer** (prompt-first result view) + **Edit Mode** toggle (`components/EditorWorkspace.js`) so users generate the full box first and switch to Edit Mode only if they want to customize individual layers.
+   - Upgraded PDF & SVG export to **true vector output** (`svg2pdf.js` + `canvas.toSVG()`), keeping all text, cut lines, fold lines, vector tables, and barcodes razor-sharp at infinite zoom (and compressing background images to JPEG so PDFs stay small instead of 5.5 MB flattened PNGs).
+   - Redesigned the layout with **Swiss Grid + Golden Ratio (`38.2% / 61.8%`)** editorial zones, flush color-blocked bands, **Nutrition Facts / Specifications vector table**, and vector barcode.
+   - Added **Guided Setup page (`/create`)** where users optionally upload their own Logo & Product Photo before generating, with non-destructive **Lighting Presets/Sliders** and **`/api/relight`** AI lighting match.
+   - Added **Magic Prompt** expansion (`ON/OFF` toggle + `"View AI prompt"` editor) and **Photoshop-style `Select (V)`, `Hand (H / Spacebar)`, `Zoom (Z / Ctrl+Scroll)`** tools.
    - Removed the 10/hour AI rate limit in `app/api/ai/route.js` while testing.
 5. **End-to-End Verification & GitHub:** Asked to test everything, maintain `SESSION_SUMMARY.md`, and push every change to `https://github.com/AbdullahBinRashid2i/packforge-ai`.
 
@@ -26,9 +27,14 @@
 - **Fonts, Project Name & Undo Sync (`components/EditorCanvas.js`, `components/EditorWorkspace.js`):**
   - Resolved `Poppins` and `Inter` CSS variables for Fabric `IText`.
   - Synced `bgColor` on Undo/Redo and made the project name editable in the top bar.
-- **Export & Preview (`components/ExportModal.js`, `components/PreviewModal.js`):**
-  - Added `flatDimensions` to the 3 built-in templates and preserved aspect ratio in PDF export.
-  - Aligned the `Front Box` and `Angled Box` mockup overlays in `PreviewModal`.
+- **Vector PDF & SVG Export (`components/ExportModal.js`, `components/EditorCanvas.js`):**
+  - Integrated `svg2pdf.js` (`exportVectorSVG`) for true vector PDFs and raw `.svg` vector export, plus 3x HD PNG export.
+- **Guided `/create` Setup & Product Lighting (`app/create/page.js`, `components/CreateWizard.js`, `app/api/relight/route.js`, `components/LayersPanel.js`):**
+  - Built `/create` 3-step onboarding (Box shape/size → Optional Logo & Product upload → Prompt & Magic Prompt toggle).
+  - Added Fabric lighting filters (`Brightness`, `Contrast`, `Saturation`, `Hue`) + presets and `/api/relight` (`gpt-image-1-mini` `images/edits`) to harmonize product lighting without altering the product.
+- **Photoshop Canvas Tools & Swiss Grid Layout (`components/EditorCanvas.js`, `components/EditorWorkspace.js`):**
+  - Added `Select (V)`, `Hand (H / Spacebar)`, and `Zoom (Z / Ctrl+Scroll)` tools with retina scaling.
+  - Replaced floating rounded boxes with Golden Ratio (`38.2% / 61.8%`) Swiss-grid editorial bands, structured Nutrition/Specs vector table, and vector barcode.
 - **AI Artwork & Sample Catalog (`lib/aiService.js`, `app/api/ai/route.js`, `public/samples/`):**
   - Added OpenAI `gpt-image-1-mini` (`1536x1024`, `medium` quality, PNG base64) as the primary real-mode generator when `OPENAI_API_KEY` is set.
   - Added free Gemini SVG pattern generation (`gemini-3.5-flash-lite` / `gemini-3.8-flash`) with SVG sanitization (`extractSafeSvg`) as automatic fallback.

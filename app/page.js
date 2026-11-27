@@ -44,10 +44,16 @@ export default function HomePage() {
               Home
             </Link>
             <Link
+              href="/create"
+              className="text-ink/80 hover:text-primary transition"
+            >
+              New Design
+            </Link>
+            <Link
               href="/editor"
               className="text-ink/80 hover:text-primary transition"
             >
-              Editor
+              Studio Editor
             </Link>
           </nav>
         </div>
@@ -69,12 +75,18 @@ export default function HomePage() {
             with AI artwork—no design skills needed.
           </p>
 
-          <div className="mt-9">
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-4">
             <Link
-              href="/editor"
+              href="/create"
               className="inline-block px-8 py-4 rounded-[12px] bg-accent text-white font-semibold text-base shadow-sm hover:opacity-90 transition"
             >
               Start designing
+            </Link>
+            <Link
+              href="/editor"
+              className="inline-block px-6 py-4 rounded-[12px] bg-panel text-primary font-semibold text-base border border-primary/15 hover:border-primary transition"
+            >
+              Open studio editor
             </Link>
           </div>
         </section>

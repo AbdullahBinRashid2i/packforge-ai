@@ -25,7 +25,12 @@ const CUSTOM_PROPS = [
   "isArtworkBg",
   "isBoxBg",
   "isAiLayer",
+  "isHeroProduct",
   "fontLabel",
+  "lightingBrightness",
+  "lightingContrast",
+  "lightingSaturation",
+  "lightingHue",
   "locked",
   "selectable",
   "evented",
@@ -37,6 +42,30 @@ const CUSTOM_PROPS = [
   "hasControls",
   "hasBorders",
 ];
+
+// Apply non-destructive Fabric lighting & color-match filters to a product/logo image
+function applyLightingFiltersToImage(imgObj, lighting = {}) {
+  if (!imgObj || imgObj.type !== "image") return;
+  const b = Number(lighting.brightness || 0);
+  const c = Number(lighting.contrast || 0);
+  const s = Number(lighting.saturation || 0);
+  const h = Number(lighting.hue || 0);
+
+  const filters = [];
+  if (b !== 0) filters.push(new fabric.filters.Brightness({ brightness: b }));
+  if (c !== 0) filters.push(new fabric.filters.Contrast({ contrast: c }));
+  if (s !== 0) filters.push(new fabric.filters.Saturation({ saturation: s }));
+  if (h !== 0) filters.push(new fabric.filters.HueRotation({ rotation: h }));
+
+  imgObj.set({
+    lightingBrightness: b,
+    lightingContrast: c,
+    lightingSaturation: s,
+    lightingHue: h,
+  });
+  imgObj.filters = filters;
+  imgObj.applyFilters();
+}
 
 function applyFillRecursive(obj, color) {
   if (!obj) return;
@@ -91,6 +120,8 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   {
     selectedShape,
     zoom,
+    toolMode = "select",
+    onZoomChange,
     onShapeLoaded,
     onError,
     onLayersChange,
@@ -107,6 +138,23 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   const maskTemplateRef = useRef(null);
   const dieCutMetaRef = useRef(null);
   const lastDesignPackRef = useRef(null);
+  const lastUserAssetsRef = useRef(null);
+  const toolModeRef = useRef(toolMode);
+  const isSpaceHeldRef = useRef(false);
+
+  useEffect(() => {
+    toolModeRef.current = toolMode;
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    canvas.selection = toolMode === "select";
+    canvas.skipTargetFind = toolMode !== "select";
+    if (toolMode !== "select") {
+      canvas.discardActiveObject();
+    }
+    canvas.defaultCursor =
+      toolMode === "hand" ? "grab" : toolMode === "zoom" ? "zoom-in" : "default";
+    canvas.renderAll();
+  }, [toolMode]);
 
   const createDieCutClipPath = useCallback(async () => {
     const tpl = maskTemplateRef.current;
@@ -120,12 +168,16 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     return clip;
   }, []);
 
-  // Place all AI-generated layers (background, hero product, logo, panel-oriented text) inside the die-cut
+  // Swiss-Grid + Golden-Ratio (0.382 / 0.618) multi-layer packaging composer
   const renderFullAIDesign = useCallback(
-    async (canvas, designPack) => {
+    async (canvas, designPack, userAssets = null) => {
       if (!canvas || !designPack) return;
+      const assets = userAssets || lastUserAssetsRef.current || {};
       const { backgroundUrl, heroUrl, logoUrl, plan } = designPack;
       const colors = plan?.colors || {};
+
+      const activeHeroUrl = assets.productDataUrl || heroUrl;
+      const activeLogoUrl = assets.logoDataUrl || logoUrl;
 
       // 1. Replace any previous AI-generated layers
       const prevAi = canvas
@@ -134,12 +186,11 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       prevAi.forEach((obj) => canvas.remove(obj));
 
       // 2. Update exact-shape Box background color
-      if (colors.bg) {
-        boxBgColorRef.current = colors.bg;
-        const boxBg = canvas.getObjects().find((obj) => obj.isBoxBg === true);
-        if (boxBg) applyFillRecursive(boxBg, colors.bg);
-        onBoxBgChange?.(colors.bg);
-      }
+      const bgHex = colors.bg || "#FAF9F5";
+      boxBgColorRef.current = bgHex;
+      const boxBg = canvas.getObjects().find((obj) => obj.isBoxBg === true);
+      if (boxBg) applyFillRecursive(boxBg, bgHex);
+      onBoxBgChange?.(bgHex);
 
       const dieCut = canvas.getObjects().find((obj) => obj.isDieCut === true);
       const boxW = dieCut ? dieCut.getScaledWidth() : CANVAS_WIDTH;
@@ -179,7 +230,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         canvas.add(bgImg);
       }
 
-      // Helper to map raw SVG panel bounds (accounting for viewBox origin & pt/mm unit scaling) to canvas coordinates
+      // Helper to map raw SVG panel bounds (accounting for viewBox origin & pt/mm unit scaling)
       const meta = dieCutMetaRef.current;
       const u = meta?.unitScale || 1;
       const vx = meta?.panels?.viewBox?.minX || 0;
@@ -209,34 +260,29 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       const rightSide = mapPanel(meta?.panels?.rightSide);
       const topFlap = mapPanel(meta?.panels?.topFlap);
 
-      // Soft translucent card behind text/logo groups so text stays super readable over busy patterns.
-      // Guarantee card color contrasts sharply with textColor!
-      const titleIsDark = isDarkHex(colors.titleColor || "#1B1B1B");
-      const safeCardFill = titleIsDark
-        ? "#FAF9F5"
-        : isDarkHex(colors.bg)
-        ? colors.bg
-        : "#0B4635";
-      const safeTitleFill = titleIsDark
-        ? colors.titleColor || "#1B1B1B"
-        : colors.titleColor || "#FAF9F5";
-      const safeBrandFill = titleIsDark
-        ? isDarkHex(colors.accentBg)
-          ? colors.accentBg
-          : "#0B4635"
-        : !isDarkHex(colors.accentBg)
-        ? colors.accentBg
-        : "#F2D07B";
-      const safeSubtitleFill = titleIsDark
-        ? isDarkHex(colors.subtitleColor)
-          ? colors.subtitleColor
-          : "#1B1B1B"
-        : !isDarkHex(colors.subtitleColor)
-        ? colors.subtitleColor
-        : "#FAF9F5";
+      // Contrast-guaranteed Swiss editorial palette
+      const bandBg = colors.bandBg || "#0B4635";
+      const bandIsDark = isDarkHex(bandBg);
+      const bandText = bandIsDark ? "#FAF9F5" : "#1B1B1B";
+      const surfaceFill = isDarkHex(bgHex) ? "#FAF9F5" : bgHex;
+      const titleFill = isDarkHex(colors.titleColor) ? colors.titleColor : "#0B4635";
+      const bodyFill = "#2A2A2A";
+      const accentHex = colors.accentBg || "#C8941A";
 
-      const addBackingCard = async ({ layerName, x, y, w, h, angle = 0, opacity = 0.88 }) => {
-        const card = new fabric.Rect({
+      const addVectorRect = async ({
+        layerName,
+        x,
+        y,
+        w,
+        h,
+        fill,
+        stroke = null,
+        strokeWidth = 0,
+        rx = 0,
+        opacity = 1,
+        angle = 0,
+      }) => {
+        const rect = new fabric.Rect({
           id: makeId(),
           layerName,
           isAiLayer: true,
@@ -246,20 +292,56 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           originY: "center",
           width: w,
           height: h,
-          rx: 10,
-          ry: 10,
-          fill: safeCardFill,
+          rx,
+          ry: rx,
+          fill,
+          stroke,
+          strokeWidth,
           opacity,
           angle,
           clipPath: await createDieCutClipPath(),
           locked: false,
         });
-        canvas.add(card);
+        canvas.add(rect);
+      };
+
+      const addVectorLine = async ({
+        layerName,
+        x1,
+        y1,
+        x2,
+        y2,
+        stroke,
+        strokeWidth = 1,
+      }) => {
+        const line = new fabric.Line([x1, y1, x2, y2], {
+          id: makeId(),
+          layerName,
+          isAiLayer: true,
+          stroke,
+          strokeWidth,
+          clipPath: await createDieCutClipPath(),
+          locked: false,
+        });
+        canvas.add(line);
       };
 
       const addPanelText = async (
         text,
-        { layerName, x, y, maxW, fontSize, fontLabel, fill, fontWeight = "normal", angle = 0 }
+        {
+          layerName,
+          x,
+          y,
+          maxW,
+          fontSize,
+          fontLabel,
+          fill,
+          fontWeight = "normal",
+          angle = 0,
+          originX = "center",
+          textAlign = "center",
+          charSpacing = 0,
+        }
       ) => {
         if (!text) return;
         const tObj = new fabric.IText(text, {
@@ -268,38 +350,55 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           isAiLayer: true,
           left: x,
           top: y,
-          originX: "center",
+          originX,
           originY: "center",
           fontFamily: resolveFontFamily(fontLabel),
           fontLabel,
           fontSize,
           fill,
           fontWeight,
-          textAlign: "center",
+          textAlign,
+          charSpacing,
           angle,
           clipPath: await createDieCutClipPath(),
           locked: false,
         });
         if (maxW && tObj.width > maxW) {
           const fitScale = maxW / tObj.width;
-          tObj.set("fontSize", Math.max(8, Math.floor(fontSize * fitScale)));
+          tObj.set("fontSize", Math.max(7, Math.floor(fontSize * fitScale)));
         }
         canvas.add(tObj);
       };
 
-      // 4. Front Panel: Soft backdrop, Brand Logo, Brand Name, Product Title, Hero Illustration, Tagline
-      await addBackingCard({
-        layerName: "Front Backdrop",
+      // =========================================================================
+      // 4. FRONT PANEL — Golden Ratio Split (Top 38.2% Typography / Bottom 61.8% Hero & Band)
+      // =========================================================================
+      const frontTopY = front.cy - front.h / 2;
+      const headerH = front.h * 0.36;
+      const footerH = front.h * 0.13;
+
+      // Flush top editorial zone + crisp accent hairline rule (no chunky floating box)
+      await addVectorRect({
+        layerName: "Front Header Zone",
         x: front.cx,
-        y: front.cy,
-        w: front.w * 0.9,
-        h: front.h * 0.9,
-        opacity: 0.78,
+        y: frontTopY + headerH / 2,
+        w: front.w,
+        h: headerH,
+        fill: surfaceFill,
+        opacity: 0.92,
+      });
+      await addVectorRect({
+        layerName: "Front Accent Rule",
+        x: front.cx,
+        y: frontTopY + headerH,
+        w: front.w,
+        h: 2.5,
+        fill: accentHex,
       });
 
-      if (logoUrl) {
-        const logoImg = await fabric.FabricImage.fromURL(logoUrl);
-        const maxLogoW = Math.min(front.w * 0.34, front.h * 0.2);
+      if (activeLogoUrl) {
+        const logoImg = await fabric.FabricImage.fromURL(activeLogoUrl);
+        const maxLogoW = Math.min(front.w * 0.3, headerH * 0.42);
         const lScale = Math.min(
           maxLogoW / (logoImg.width || maxLogoW),
           maxLogoW / (logoImg.height || maxLogoW)
@@ -307,10 +406,10 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         logoImg.scale(lScale);
         logoImg.set({
           id: makeId(),
-          layerName: "AI Brand Logo",
+          layerName: assets.logoDataUrl ? "User Brand Logo" : "AI Brand Logo",
           isAiLayer: true,
           left: front.cx,
-          top: front.cy - front.h * 0.34,
+          top: frontTopY + headerH * 0.27,
           originX: "center",
           originY: "center",
           clipPath: await createDieCutClipPath(),
@@ -319,32 +418,35 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         canvas.add(logoImg);
       }
 
-      await addPanelText(plan?.brandName, {
+      await addPanelText((plan?.brandName || "").toUpperCase(), {
         layerName: `Brand: ${plan?.brandName}`,
         x: front.cx,
-        y: front.cy - front.h * (logoUrl ? 0.19 : 0.32),
-        maxW: front.w * 0.84,
-        fontSize: Math.max(12, Math.round(front.w * 0.115)),
+        y: frontTopY + headerH * (activeLogoUrl ? 0.57 : 0.32),
+        maxW: front.w * 0.86,
+        fontSize: Math.max(9, Math.round(front.w * 0.085)),
         fontLabel: "Poppins",
-        fill: safeBrandFill,
+        fill: accentHex === "#F2D07B" ? "#9A6B06" : accentHex,
         fontWeight: "bold",
+        charSpacing: 120,
       });
 
       await addPanelText(plan?.productName, {
         layerName: `Title: ${plan?.productName}`,
         x: front.cx,
-        y: front.cy - front.h * (logoUrl ? 0.08 : 0.18),
-        maxW: front.w * 0.84,
-        fontSize: Math.max(14, Math.round(front.w * 0.135)),
+        y: frontTopY + headerH * (activeLogoUrl ? 0.81 : 0.68),
+        maxW: front.w * 0.88,
+        fontSize: Math.max(13, Math.round(front.w * 0.14)),
         fontLabel: "Poppins",
-        fill: safeTitleFill,
+        fill: titleFill,
         fontWeight: "bold",
       });
 
-      if (heroUrl) {
-        const heroImg = await fabric.FabricImage.fromURL(heroUrl);
-        const maxHeroW = front.w * 0.76;
-        const maxHeroH = front.h * 0.42;
+      // Lower 61.8% Hero Zone: isolated product centerpiece
+      if (activeHeroUrl) {
+        const heroImg = await fabric.FabricImage.fromURL(activeHeroUrl);
+        const heroZoneH = front.h - headerH - footerH;
+        const maxHeroW = front.w * 0.82;
+        const maxHeroH = heroZoneH * 0.82;
         const hScale = Math.min(
           maxHeroW / (heroImg.width || maxHeroW),
           maxHeroH / (heroImg.height || maxHeroH)
@@ -352,137 +454,299 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         heroImg.scale(hScale);
         heroImg.set({
           id: makeId(),
-          layerName: `AI Product: ${plan?.productName || "Hero"}`,
+          layerName: assets.productDataUrl
+            ? "User Product Photo"
+            : `AI Product: ${plan?.productName || "Hero"}`,
           isAiLayer: true,
+          isHeroProduct: true,
           left: front.cx,
-          top: front.cy + front.h * 0.16,
+          top: frontTopY + headerH + heroZoneH * 0.5,
           originX: "center",
           originY: "center",
           clipPath: await createDieCutClipPath(),
           locked: false,
         });
+        if (assets.lighting) {
+          applyLightingFiltersToImage(heroImg, assets.lighting);
+        }
         canvas.add(heroImg);
       }
 
+      // Flush bottom Swiss color-blocked band (Tagline + Net Weight)
+      const footerY = front.cy + front.h / 2 - footerH / 2;
+      await addVectorRect({
+        layerName: "Front Footer Band",
+        x: front.cx,
+        y: footerY,
+        w: front.w,
+        h: footerH,
+        fill: bandBg,
+      });
       await addPanelText(plan?.tagline, {
         layerName: "Front: Tagline",
         x: front.cx,
-        y: front.cy + front.h * 0.4,
-        maxW: front.w * 0.84,
-        fontSize: Math.max(9, Math.round(front.w * 0.072)),
+        y: footerY - footerH * 0.16,
+        maxW: front.w * 0.88,
+        fontSize: Math.max(8, Math.round(front.w * 0.068)),
         fontLabel: "Inter",
-        fill: safeSubtitleFill,
+        fill: bandText,
+      });
+      await addPanelText((plan?.netWeight || "NET WT 250g").toUpperCase(), {
+        layerName: "Front: Net Weight",
+        x: front.cx,
+        y: footerY + footerH * 0.24,
+        maxW: front.w * 0.8,
+        fontSize: Math.max(7, Math.round(front.w * 0.056)),
+        fontLabel: "Poppins",
+        fill: accentHex,
+        fontWeight: "bold",
+        charSpacing: 80,
       });
 
-      // 5. Left & Right Side Panels: rotated -90 and +90 so they read upright when box is folded
-      if (leftSide && leftSide.w >= 24) {
-        await addBackingCard({
-          layerName: "Left Side Backdrop",
-          x: leftSide.cx,
-          y: leftSide.cy,
-          w: leftSide.w * 0.74,
-          h: leftSide.h * 0.82,
-          opacity: 0.78,
+      // =========================================================================
+      // 5. LEFT & RIGHT SIDE PANELS — Flush Swiss editorial strip (-90 / +90 deg)
+      // =========================================================================
+      const renderSidePanel = async (side, dir, label) => {
+        if (!side || side.w < 22) return;
+        await addVectorRect({
+          layerName: `${label} Band`,
+          x: side.cx,
+          y: side.cy,
+          w: side.w,
+          h: side.h,
+          fill: bandBg,
+          opacity: 0.94,
         });
-        await addPanelText(plan?.sideText || plan?.brandName, {
-          layerName: "Left Side Text",
-          x: leftSide.cx,
-          y: leftSide.cy,
-          maxW: leftSide.h * 0.72,
-          fontSize: Math.max(9, Math.round(leftSide.w * 0.22)),
+        await addVectorRect({
+          layerName: `${label} Accent Stripe`,
+          x: side.cx + (dir === -1 ? side.w * 0.36 : -side.w * 0.36),
+          y: side.cy,
+          w: 2,
+          h: side.h * 0.86,
+          fill: accentHex,
+        });
+        await addPanelText((plan?.sideText || plan?.brandName || "").toUpperCase(), {
+          layerName: `${label} Text`,
+          x: side.cx,
+          y: side.cy,
+          maxW: side.h * 0.8,
+          fontSize: Math.max(8, Math.round(side.w * 0.2)),
           fontLabel: "Poppins",
-          fill: safeTitleFill,
+          fill: bandText,
           fontWeight: "bold",
-          angle: -90,
+          angle: dir * 90,
+          charSpacing: 60,
         });
-      }
+      };
 
-      if (rightSide && rightSide.w >= 24) {
-        await addBackingCard({
-          layerName: "Right Side Backdrop",
-          x: rightSide.cx,
-          y: rightSide.cy,
-          w: rightSide.w * 0.74,
-          h: rightSide.h * 0.82,
-          opacity: 0.78,
-        });
-        await addPanelText(plan?.sideText || plan?.brandName, {
-          layerName: "Right Side Text",
-          x: rightSide.cx,
-          y: rightSide.cy,
-          maxW: rightSide.h * 0.72,
-          fontSize: Math.max(9, Math.round(rightSide.w * 0.22)),
-          fontLabel: "Poppins",
-          fill: safeTitleFill,
-          fontWeight: "bold",
-          angle: 90,
-        });
-      }
+      await renderSidePanel(leftSide, -1, "Left Side");
+      await renderSidePanel(rightSide, 1, "Right Side");
 
-      // 6. Back Panel: readable story card + headline + body + badge
+      // =========================================================================
+      // 6. BACK PANEL — Swiss Grid Editorial + Real Vector Nutrition / Specs Table + Barcode
+      // =========================================================================
       if (back && back.w >= 65) {
-        await addBackingCard({
-          layerName: "Back Backdrop",
+        const backTop = back.cy - back.h / 2;
+        const padX = back.w * 0.08;
+        const innerW = back.w - padX * 2;
+        const leftEdge = back.cx - innerW / 2;
+        const rightEdge = back.cx + innerW / 2;
+
+        // Clean flush Swiss panel sheet
+        await addVectorRect({
+          layerName: "Back Panel Sheet",
           x: back.cx,
           y: back.cy,
-          w: back.w * 0.88,
-          h: back.h * 0.72,
-          opacity: 0.84,
+          w: back.w,
+          h: back.h,
+          fill: surfaceFill,
+          opacity: 0.95,
+        });
+        await addVectorRect({
+          layerName: "Back Top Accent",
+          x: back.cx,
+          y: backTop + 2,
+          w: back.w,
+          h: 4,
+          fill: bandBg,
         });
 
-        await addPanelText(plan?.backHeadline, {
+        await addPanelText(plan?.backHeadline || "Crafted With Care", {
           layerName: "Back: Headline",
-          x: back.cx,
-          y: back.cy - back.h * 0.18,
-          maxW: back.w * 0.8,
-          fontSize: Math.max(11, Math.round(back.w * 0.105)),
+          x: leftEdge,
+          y: backTop + back.h * 0.1,
+          maxW: innerW,
+          fontSize: Math.max(10, Math.round(back.w * 0.095)),
           fontLabel: "Poppins",
-          fill: safeTitleFill,
+          fill: titleFill,
           fontWeight: "bold",
+          originX: "left",
+          textAlign: "left",
         });
 
         await addPanelText(plan?.backBody, {
           layerName: "Back: Story",
-          x: back.cx,
-          y: back.cy + back.h * 0.04,
-          maxW: back.w * 0.8,
-          fontSize: Math.max(9, Math.round(back.w * 0.068)),
+          x: leftEdge,
+          y: backTop + back.h * 0.21,
+          maxW: innerW,
+          fontSize: Math.max(7.5, Math.round(back.w * 0.058)),
           fontLabel: "Inter",
-          fill: safeSubtitleFill,
+          fill: bodyFill,
+          originX: "left",
+          textAlign: "left",
         });
 
-        await addPanelText(plan?.badgeText, {
-          layerName: "Back: Badge",
+        // Vector Nutrition / Specifications Table (pure Rect + Line + IText = infinite-zoom sharp!)
+        const rows = Array.isArray(plan?.tableRows) ? plan.tableRows.slice(0, 4) : [];
+        const tableTop = backTop + back.h * 0.33;
+        const tableH = back.h * 0.43;
+        const headerRowH = tableH * 0.22;
+        const rowH = (tableH - headerRowH) / Math.max(rows.length, 1);
+
+        await addVectorRect({
+          layerName: "Back Table Frame",
           x: back.cx,
-          y: back.cy + back.h * 0.25,
-          maxW: back.w * 0.78,
-          fontSize: Math.max(9, Math.round(back.w * 0.072)),
+          y: tableTop + tableH / 2,
+          w: innerW,
+          h: tableH,
+          fill: "#FFFFFF",
+          stroke: titleFill,
+          strokeWidth: 1,
+        });
+        await addVectorRect({
+          layerName: "Back Table Header",
+          x: back.cx,
+          y: tableTop + headerRowH / 2,
+          w: innerW,
+          h: headerRowH,
+          fill: bandBg,
+        });
+        await addPanelText((plan?.tableTitle || "SPECIFICATIONS").toUpperCase(), {
+          layerName: "Back Table Title",
+          x: leftEdge + 5,
+          y: tableTop + headerRowH / 2,
+          maxW: innerW - 10,
+          fontSize: Math.max(7, Math.round(back.w * 0.062)),
           fontLabel: "Poppins",
-          fill: safeBrandFill,
+          fill: bandText,
+          fontWeight: "bold",
+          originX: "left",
+          textAlign: "left",
+          charSpacing: 60,
+        });
+
+        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+          const [label, val] = rows[rIdx];
+          const rowY = tableTop + headerRowH + rowH * rIdx + rowH / 2;
+          if (rIdx % 2 === 1) {
+            await addVectorRect({
+              layerName: `Table Row Bg ${rIdx + 1}`,
+              x: back.cx,
+              y: rowY,
+              w: innerW - 2,
+              h: rowH - 1,
+              fill: "#F3F5F4",
+            });
+          }
+          if (rIdx > 0) {
+            await addVectorLine({
+              layerName: `Table Divider ${rIdx}`,
+              x1: leftEdge,
+              y1: tableTop + headerRowH + rowH * rIdx,
+              x2: rightEdge,
+              y2: tableTop + headerRowH + rowH * rIdx,
+              stroke: "#D4DDD8",
+              strokeWidth: 0.75,
+            });
+          }
+          await addPanelText(label, {
+            layerName: `Table Label: ${label}`,
+            x: leftEdge + 5,
+            y: rowY,
+            maxW: innerW * 0.48,
+            fontSize: Math.max(6.5, Math.round(back.w * 0.052)),
+            fontLabel: "Inter",
+            fill: bodyFill,
+            originX: "left",
+            textAlign: "left",
+          });
+          await addPanelText(val, {
+            layerName: `Table Value: ${val}`,
+            x: rightEdge - 5,
+            y: rowY,
+            maxW: innerW * 0.44,
+            fontSize: Math.max(6.5, Math.round(back.w * 0.052)),
+            fontLabel: "Poppins",
+            fill: titleFill,
+            fontWeight: "bold",
+            originX: "right",
+            textAlign: "right",
+          });
+        }
+
+        // Bottom Back Footer: Quality Badge + Vector Barcode
+        const backFootY = backTop + back.h * 0.87;
+        await addVectorRect({
+          layerName: "Back Badge Pill",
+          x: leftEdge + innerW * 0.28,
+          y: backFootY,
+          w: innerW * 0.52,
+          h: back.h * 0.08,
+          fill: accentHex,
+          rx: 4,
+        });
+        await addPanelText((plan?.badgeText || "QUALITY").toUpperCase(), {
+          layerName: "Back: Badge",
+          x: leftEdge + innerW * 0.28,
+          y: backFootY,
+          maxW: innerW * 0.46,
+          fontSize: Math.max(7, Math.round(back.w * 0.054)),
+          fontLabel: "Poppins",
+          fill: isDarkHex(accentHex) ? "#FFFFFF" : "#1B1B1B",
           fontWeight: "bold",
         });
+
+        // Vector barcode bars on bottom-right
+        const barAreaW = innerW * 0.34;
+        const barStartX = rightEdge - barAreaW;
+        const barPattern = [2, 1, 3, 1, 2, 2, 1, 3, 1, 2, 1, 2];
+        const barStep = barAreaW / barPattern.length;
+        for (let bIdx = 0; bIdx < barPattern.length; bIdx++) {
+          await addVectorRect({
+            layerName: `Barcode ${bIdx + 1}`,
+            x: barStartX + barStep * bIdx + barStep / 2,
+            y: backFootY,
+            w: Math.max(1, barPattern[bIdx] * (barStep * 0.32)),
+            h: back.h * 0.08,
+            fill: "#1B1B1B",
+          });
+        }
       }
 
-      // 7. Top Tuck Flap: centered with padding, rotated 180 deg for lid folding
+      // =========================================================================
+      // 7. TOP TUCK FLAP — Flush lid band + centered inverted (180 deg) text
+      // =========================================================================
       if (topFlap && topFlap.h >= 24) {
-        await addBackingCard({
-          layerName: "Top Flap Backdrop",
+        await addVectorRect({
+          layerName: "Top Flap Band",
           x: topFlap.cx,
-          y: topFlap.cy + topFlap.h * 0.08,
-          w: topFlap.w * 0.74,
-          h: topFlap.h * 0.52,
-          opacity: 0.84,
+          y: topFlap.cy,
+          w: topFlap.w * 0.92,
+          h: topFlap.h * 0.72,
+          fill: bandBg,
+          rx: 4,
         });
-        await addPanelText(plan?.flapText || plan?.brandName, {
+        await addPanelText((plan?.flapText || plan?.brandName || "OPEN HERE").toUpperCase(), {
           layerName: "Top Flap Text",
           x: topFlap.cx,
-          y: topFlap.cy + topFlap.h * 0.08,
-          maxW: topFlap.w * 0.66,
-          fontSize: Math.max(8, Math.round(topFlap.h * 0.21)),
+          y: topFlap.cy,
+          maxW: topFlap.w * 0.78,
+          fontSize: Math.max(7.5, Math.round(topFlap.h * 0.22)),
           fontLabel: "Poppins",
-          fill: safeTitleFill,
+          fill: bandText,
           fontWeight: "bold",
           angle: 180,
+          charSpacing: 80,
         });
       }
     },
@@ -545,6 +809,11 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         fontWeight: active.fontWeight || "normal",
         opacity: active.opacity ?? 1,
         locked: Boolean(active.locked),
+        isHeroProduct: Boolean(active.isHeroProduct),
+        brightness: active.lightingBrightness ?? 0,
+        contrast: active.lightingContrast ?? 0,
+        saturation: active.lightingSaturation ?? 0,
+        hue: active.lightingHue ?? 0,
       });
     },
     [onSelectionChange]
@@ -586,11 +855,81 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       width: CANVAS_WIDTH,
       height: CANVAS_HEIGHT,
       preserveObjectStacking: true,
+      enableRetinaScaling: true,
       selection: true,
       backgroundColor: null,
     });
 
     fabricRef.current = canvas;
+
+    // Photoshop-style Hand (pan) & Zoom tool interaction
+    let isPanning = false;
+    let lastPanPoint = { x: 0, y: 0 };
+
+    const handleMouseDown = (opt) => {
+      const e = opt.e;
+      const mode = isSpaceHeldRef.current ? "hand" : toolModeRef.current;
+
+      if (mode === "hand") {
+        isPanning = true;
+        lastPanPoint = { x: e.clientX, y: e.clientY };
+        canvas.setCursor("grabbing");
+        canvas.selection = false;
+        return;
+      }
+
+      if (mode === "zoom") {
+        const pointer = canvas.getScenePoint(e);
+        const currentZoom = canvas.getZoom();
+        const factor = e.altKey ? 0.8 : 1.25;
+        const nextZoom = Math.min(Math.max(Number((currentZoom * factor).toFixed(2)), 0.4), 4);
+        canvas.zoomToPoint(new fabric.Point(pointer.x, pointer.y), nextZoom);
+        canvas.renderAll();
+        onZoomChange?.(nextZoom);
+      }
+    };
+
+    const handleMouseMove = (opt) => {
+      const mode = isSpaceHeldRef.current ? "hand" : toolModeRef.current;
+      if (mode === "hand") {
+        canvas.setCursor(isPanning ? "grabbing" : "grab");
+      } else if (mode === "zoom") {
+        canvas.setCursor(opt.e?.altKey ? "zoom-out" : "zoom-in");
+      }
+
+      if (!isPanning) return;
+      const e = opt.e;
+      const dx = e.clientX - lastPanPoint.x;
+      const dy = e.clientY - lastPanPoint.y;
+      lastPanPoint = { x: e.clientX, y: e.clientY };
+      canvas.relativePan(new fabric.Point(dx, dy));
+    };
+
+    const handleMouseUp = () => {
+      isPanning = false;
+      const mode = isSpaceHeldRef.current ? "hand" : toolModeRef.current;
+      canvas.selection = mode === "select";
+      if (mode === "hand") canvas.setCursor("grab");
+    };
+
+    const handleMouseWheel = (opt) => {
+      const e = opt.e;
+      if (!e.ctrlKey && !e.metaKey && toolModeRef.current !== "zoom") return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const delta = e.deltaY;
+      let nextZoom = canvas.getZoom() * (0.998 ** delta);
+      nextZoom = Math.min(Math.max(Number(nextZoom.toFixed(2)), 0.4), 4);
+      const ptr = canvas.getViewportPoint(e);
+      canvas.zoomToPoint(new fabric.Point(ptr.x, ptr.y), nextZoom);
+      onZoomChange?.(nextZoom);
+    };
+
+    canvas.on("mouse:down", handleMouseDown);
+    canvas.on("mouse:move", handleMouseMove);
+    canvas.on("mouse:up", handleMouseUp);
+    canvas.on("mouse:wheel", handleMouseWheel);
 
     // Keep the 800x600 canvas responsive on smaller screens without breaking mouse clicks
     const updateDisplaySize = () => {
@@ -637,14 +976,23 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     canvas.on("text:changed", handleTextChanged);
     canvas.on("text:editing:exited", handleModified);
 
-    // Delete key shortcut (only when user is not typing in an input or editing text)
+    // Delete key & Spacebar temporary Hand tool
     const handleKeyDown = (e) => {
-      if (e.key !== "Delete" && e.key !== "Backspace") return;
-
       const tag = document.activeElement?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea" || tag === "select") return;
-
+      const isTyping = tag === "input" || tag === "textarea" || tag === "select";
       const active = canvas.getActiveObject();
+
+      if (e.code === "Space" && !isTyping && !active?.isEditing) {
+        e.preventDefault();
+        isSpaceHeldRef.current = true;
+        canvas.selection = false;
+        canvas.setCursor("grab");
+        return;
+      }
+
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      if (isTyping) return;
+
       if (!active || active.isDieCut || active.locked || active.isEditing) {
         return;
       }
@@ -658,15 +1006,25 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       saveHistory(canvas);
     };
 
+    const handleKeyUp = (e) => {
+      if (e.code === "Space") {
+        isSpaceHeldRef.current = false;
+        canvas.selection = toolModeRef.current === "select";
+        canvas.setCursor(toolModeRef.current === "hand" ? "grab" : "default");
+      }
+    };
+
     window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
 
     return () => {
       window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
       observer.disconnect();
       canvas.dispose();
       fabricRef.current = null;
     };
-  }, [saveHistory, syncLayers, syncSelection]);
+  }, [saveHistory, syncLayers, syncSelection, onZoomChange]);
 
   // 2. Load the selected SVG box shape (from URL or raw SVG text) into the center of the canvas
   useEffect(() => {
@@ -929,10 +1287,11 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     renderFullAIDesign,
   ]);
 
-  // 3. Apply zoom level (+, -, Fit)
+  // 3. Apply zoom level (+, -, Fit) when changed by toolbar buttons
   useEffect(() => {
     const canvas = fabricRef.current;
     if (!canvas) return;
+    if (Math.abs(canvas.getZoom() - zoom) < 0.005) return;
 
     if (zoom === 1) {
       canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
@@ -1211,13 +1570,16 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       }
     },
 
-    async applyFullAIDesign(designPack) {
+    async applyFullAIDesign(designPack, userAssets = null) {
       const canvas = fabricRef.current;
       if (!canvas || !designPack) return;
 
       try {
         lastDesignPackRef.current = designPack;
-        await renderFullAIDesign(canvas, designPack);
+        if (userAssets) {
+          lastUserAssetsRef.current = userAssets;
+        }
+        await renderFullAIDesign(canvas, designPack, userAssets);
 
         keepDieCutOnTop(canvas);
         canvas.renderAll();
@@ -1229,6 +1591,71 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         console.error("[EditorCanvas] Failed to apply AI design:", err);
         onError?.("Could not place the generated design on the canvas.");
       }
+    },
+
+    applyImageLighting(lighting) {
+      const canvas = fabricRef.current;
+      if (!canvas) return;
+      const active = canvas.getActiveObject();
+      if (!active || active.type !== "image" || active.isDieCut || active.locked) return;
+
+      applyLightingFiltersToImage(active, lighting);
+      canvas.renderAll();
+      syncSelection(canvas);
+      saveHistory(canvas);
+    },
+
+    async replaceSelectedImage(newDataUrl) {
+      const canvas = fabricRef.current;
+      if (!canvas || !newDataUrl) return;
+      const active = canvas.getActiveObject();
+      if (!active || active.type !== "image" || active.isDieCut) return;
+
+      try {
+        const oldW = active.getScaledWidth();
+        const oldH = active.getScaledHeight();
+        const newImg = await fabric.FabricImage.fromURL(newDataUrl);
+        const newScale = Math.min(
+          oldW / (newImg.width || oldW),
+          oldH / (newImg.height || oldH)
+        );
+        newImg.scale(newScale);
+        newImg.set({
+          id: active.id,
+          layerName: active.layerName,
+          isAiLayer: active.isAiLayer,
+          isHeroProduct: active.isHeroProduct,
+          left: active.left,
+          top: active.top,
+          originX: active.originX,
+          originY: active.originY,
+          angle: active.angle,
+          opacity: active.opacity,
+          clipPath: active.clipPath,
+          locked: false,
+        });
+        const idx = canvas.getObjects().indexOf(active);
+        canvas.remove(active);
+        canvas.insertAt(idx >= 0 ? idx : 1, newImg);
+        keepDieCutOnTop(canvas);
+        canvas.setActiveObject(newImg);
+        canvas.renderAll();
+        syncLayers(canvas);
+        syncSelection(canvas);
+        saveHistory(canvas);
+      } catch {
+        onError?.("Could not update the product image.");
+      }
+    },
+
+    resetView() {
+      const canvas = fabricRef.current;
+      if (!canvas) return;
+      canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+      canvas.getObjects().forEach((obj) => obj.setCoords());
+      canvas.calcOffset();
+      canvas.renderAll();
+      onZoomChange?.(1);
     },
 
     async undo() {
@@ -1284,7 +1711,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       });
     },
 
-    exportDataURL(includeDieCut = true, multiplier = 2) {
+    exportDataURL(includeDieCut = true, multiplier = 3) {
       const canvas = fabricRef.current;
       if (!canvas) return null;
 
@@ -1315,6 +1742,45 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       canvas.renderAll();
 
       return dataUrl;
+    },
+
+    exportVectorSVG(includeDieCut = true, forPdf = false) {
+      const canvas = fabricRef.current;
+      if (!canvas) return null;
+
+      const savedVpt = [...canvas.viewportTransform];
+      const prevBg = canvas.backgroundColor;
+      canvas.discardActiveObject();
+      canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+      canvas.backgroundColor = "#FFFFFF";
+
+      const dieCuts = canvas.getObjects().filter((obj) => obj.isDieCut === true);
+      const prevVis = dieCuts.map((obj) => obj.visible);
+      if (!includeDieCut) {
+        dieCuts.forEach((obj) => obj.set("visible", false));
+      }
+
+      canvas.renderAll();
+      let svgText = canvas.toSVG({
+        width: CANVAS_WIDTH,
+        height: CANVAS_HEIGHT,
+      });
+
+      // Restore canvas state
+      dieCuts.forEach((obj, idx) => obj.set("visible", prevVis[idx]));
+      canvas.backgroundColor = prevBg;
+      canvas.setViewportTransform(savedVpt);
+      canvas.renderAll();
+
+      if (forPdf && svgText) {
+        // Map Next.js hashed font-family strings to crisp built-in PDF vector fonts for svg2pdf.js
+        svgText = svgText
+          .replace(/font-family="[^"]*Georgia[^"]*"/gi, 'font-family="Times"')
+          .replace(/font-family="[^"]*Courier[^"]*"/gi, 'font-family="Courier"')
+          .replace(/font-family="[^"]*"/gi, 'font-family="Helvetica"');
+      }
+
+      return svgText;
     },
   }));
 

@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { jsPDF } from "jspdf";
+import { svg2pdf } from "svg2pdf.js";
 
-// Export modal: download PNG or PDF (with or without die-cut lines)
+// Export modal: True Vector PDF, Editable Vector SVG, or High-Res PNG
 export default function ExportModal({
   isOpen,
   onClose,
   onGetExportDataUrl,
+  onGetExportSvg,
   flatDimensions,
   projectName,
 }) {
@@ -18,7 +20,6 @@ export default function ExportModal({
 
   if (!isOpen) return null;
 
-  // Use custom flat dimensions in mm, or a sensible default (280 x 210 mm)
   const pdfWidth = flatDimensions?.width || 280;
   const pdfHeight = flatDimensions?.height || 210;
 
@@ -27,32 +28,59 @@ export default function ExportModal({
     setExporting(true);
 
     try {
-      const dataUrl = onGetExportDataUrl?.(includeDieCut);
-      if (!dataUrl) {
-        setErrorMsg("Could not prepare the export image. Please try again.");
-        return;
-      }
-
       const safeName = (projectName || "packforge-design")
         .toLowerCase()
-        .replace(/[^a-z0-9-_]+/g, "-");
+        .replace(/[^a-z0-9-_]+/g, "-")
+        .replace(/^-+|-+$/g, "") || "packforge-design";
 
       if (format === "png") {
+        const dataUrl = onGetExportDataUrl?.(includeDieCut);
+        if (!dataUrl) {
+          setErrorMsg("Could not prepare the PNG image. Please try again.");
+          return;
+        }
         const link = document.createElement("a");
         link.href = dataUrl;
         link.download = `${safeName}.png`;
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+      } else if (format === "svg") {
+        const svgText = onGetExportSvg?.(includeDieCut, false);
+        if (!svgText) {
+          setErrorMsg("Could not prepare the SVG file. Please try again.");
+          return;
+        }
+        const blob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `${safeName}.svg`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
       } else {
+        // True Vector PDF via svg2pdf.js (text, cut/fold lines, tables & shapes stay vector)
+        const svgText = onGetExportSvg?.(includeDieCut, true);
+        if (!svgText) {
+          setErrorMsg("Could not prepare the vector PDF. Please try again.");
+          return;
+        }
+
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(svgText, "image/svg+xml");
+        const svgEl = doc.documentElement;
+
         const orientation = pdfWidth >= pdfHeight ? "landscape" : "portrait";
         const pdf = new jsPDF({
           orientation,
           unit: "mm",
           format: [pdfWidth, pdfHeight],
+          compress: true,
         });
 
-        // Fit the 4:3 canvas proportionally inside the PDF page so nothing stretches
+        // Fit 4:3 vector artboard proportionally inside the PDF page
         const canvasAspect = 800 / 600;
         let drawW = pdfWidth;
         let drawH = pdfWidth / canvasAspect;
@@ -63,12 +91,19 @@ export default function ExportModal({
         const offsetX = (pdfWidth - drawW) / 2;
         const offsetY = (pdfHeight - drawH) / 2;
 
-        pdf.addImage(dataUrl, "PNG", offsetX, offsetY, drawW, drawH);
+        await svg2pdf(svgEl, pdf, {
+          x: offsetX,
+          y: offsetY,
+          width: drawW,
+          height: drawH,
+        });
+
         pdf.save(`${safeName}.pdf`);
       }
 
       onClose();
-    } catch {
+    } catch (err) {
+      console.error("[ExportModal] Export error:", err);
       setErrorMsg("Export failed. Please try again.");
     } finally {
       setExporting(false);
@@ -96,30 +131,47 @@ export default function ExportModal({
             <div className="text-xs font-semibold text-primary mb-2">
               File format
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setFormat("pdf")}
-                className={`py-2.5 rounded-[12px] text-sm font-semibold border transition cursor-pointer ${
+                className={`py-2.5 px-2 rounded-[12px] text-xs sm:text-sm font-semibold border transition cursor-pointer ${
                   format === "pdf"
                     ? "bg-primary text-white border-primary"
                     : "bg-white text-ink border-primary/15 hover:border-primary"
                 }`}
               >
-                PDF (Print)
+                PDF (Vector)
+              </button>
+              <button
+                type="button"
+                onClick={() => setFormat("svg")}
+                className={`py-2.5 px-2 rounded-[12px] text-xs sm:text-sm font-semibold border transition cursor-pointer ${
+                  format === "svg"
+                    ? "bg-primary text-white border-primary"
+                    : "bg-white text-ink border-primary/15 hover:border-primary"
+                }`}
+              >
+                SVG (Vector)
               </button>
               <button
                 type="button"
                 onClick={() => setFormat("png")}
-                className={`py-2.5 rounded-[12px] text-sm font-semibold border transition cursor-pointer ${
+                className={`py-2.5 px-2 rounded-[12px] text-xs sm:text-sm font-semibold border transition cursor-pointer ${
                   format === "png"
                     ? "bg-primary text-white border-primary"
                     : "bg-white text-ink border-primary/15 hover:border-primary"
                 }`}
               >
-                PNG (Image)
+                PNG (3x HD)
               </button>
             </div>
+          </div>
+
+          <div className="text-[11px] text-primary bg-primary/10 rounded-[12px] px-3 py-2">
+            {format === "png"
+              ? "Exports a crisp 2400 × 1800 px high-resolution PNG image."
+              : "True Vector export: text, cut lines, fold lines, and tables stay razor-sharp at any zoom."}
           </div>
 
           {/* Include die-cut lines switch */}
