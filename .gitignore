@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+
+# Secret keys (never upload to GitHub)
+.env.local
+.env*.local
+
+# Local die-cut cache
+.cache/

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <linearGradient id="emeraldFest" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0B4635" />
+      <stop offset="100%" stop-color="#072D22" />
+    </linearGradient>
+    <pattern id="goldStars" width="120" height="120" patternUnits="userSpaceOnUse">
+      <path d="M60 18 L65 32 L80 32 L68 41 L73 55 L60 46 L47 55 L52 41 L40 32 L55 32 Z" fill="#C8941A" opacity="0.8" />
+      <path d="M20 75 L23 83 L31 83 L25 88 L27 96 L20 91 L13 96 L15 88 L9 83 L17 83 Z" fill="#F2D07B" opacity="0.7" />
+      <circle cx="100" cy="92" r="4" fill="#F2D07B" opacity="0.6" />
+      <circle cx="22" cy="22" r="2.5" fill="#FAF9F5" opacity="0.5" />
+    </pattern>
+  </defs>
+  <rect width="800" height="600" fill="url(#emeraldFest)" />
+  <rect width="800" height="600" fill="url(#goldStars)" />
+</svg>

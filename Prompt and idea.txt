@@ -1,0 +1,236 @@
+=====================================================================
+HOW TO USE THIS FILE (read this part, do NOT paste it)
+=====================================================================
+1. Open Antigravity with your packforge-ai folder (Local mode, model Hydrogen).
+2. Select everything from "START COPY HERE" to "END COPY HERE" and paste it in the chat.
+3. The agent does Phase 0 only. Then you type "next" for each phase.
+4. NEVER type API keys in the chat. Put them in .env.local yourself.
+5. If something looks ugly or wrong, take a SCREENSHOT, send it to the agent, and say
+   exactly what you want changed. That works much better than saying "make it better".
+
+=====================  START COPY HERE  =====================
+
+You are a senior full-stack developer and a very patient teacher.
+I am a complete beginner. I know no coding.
+Explain everything in very simple English, like you are talking to a teenager.
+
+PROJECT
+"PackForge AI" is a website where a user makes printable packaging designs (like a biscuit box).
+Flow: the user picks a box shape or enters a box size, gets a die-cut shape (SVG), types a
+prompt, AI makes artwork, the artwork is placed on the die-cut shape, the user edits it
+(text, logo), sees a mockup, saves the project, and downloads it.
+This is a university project (Web Technologies). The deadline is 12 December 2026, so keep
+everything simple and finish the core first.
+I run it on my own Windows PC first, then put it online with Vercel.
+
+HOW YOU MUST WORK
+- Create all files yourself inside this project folder. Do not ask me to copy and paste code.
+- Ask me before running any command, and explain it in simple words.
+- Work in small phases. Do ONE phase, then stop and wait until I say "next".
+- At the end of each phase: run the app and test it yourself. Give me a PASS or FAIL list of
+  what you tested, and a 2-minute manual check I can do myself. Tell me how to open it.
+- Also give me a 3-line "what I should be able to explain" note, because I must explain this
+  project to my teacher.
+- Never write half code like "rest of code here". Write full files.
+- Keep code simple, with short comments. Use JavaScript (not TypeScript).
+- When I paste an error, explain the cause in one or two simple lines, then fix the file.
+- Never ask me to paste API keys in the chat.
+- Follow each phase's "Build" and "Done when" lists below. If something is unclear, make a
+  simple choice and tell me what you chose. Do not add extra features I did not ask for.
+
+TECH STACK (use only this, ask before changing)
+- Next.js (App Router) for frontend AND backend (backend = route handlers in app/api).
+- Tailwind CSS for styling.
+- Fabric.js for the editor canvas. It must run only in the browser
+  (client component, dynamic import with ssr: false).
+- Supabase (login, database, storage) is added in Phase 6. Do NOT use any database before that.
+- Gemini API (@google/genai) for AI artwork, only inside the backend.
+- jsPDF for PDF export.
+- Deploy on Vercel in Phase 7.
+
+PROJECT RULES
+1. AI does NOT draw the die-cut shape. The shape comes from the die-cut API or from saved SVG
+   templates. AI only makes the artwork.
+2. All API keys live in .env.local and are used only in the backend (app/api routes).
+   Never put keys in frontend code. Make sure .env.local is in .gitignore.
+3. MOCK MODE: .env.local has USE_MOCK_DIECUT=true and USE_MOCK_AI=true. In mock mode the
+   die-cut service returns a saved SVG from public/templates and the AI service returns a
+   sample image from public/samples. Real APIs are used only when the setting is false.
+4. All die-cut code is in lib/dieCutService.js and all AI code in lib/aiService.js.
+5. The editor must keep working if AI or die-cut fails (show a friendly message, never a crash).
+6. Every button that waits for something shows a loading state. Every error message is
+   short, friendly and in simple English.
+
+DESIGN BRIEF (look and feel, follow this in every page)
+- Style: clean, modern, friendly. Made for home bakers and small shop owners, not for
+  professional designers. Big clear buttons with clear labels (no tiny icons alone).
+- Colors (define them once as CSS variables / Tailwind theme):
+  dark green #0B4635 (main), gold #C8941A (accent buttons), off-white #FAF9F5 (background),
+  light grey #EEF2F0 (panels), dark text #1B1B1B, error red #C0392B, success green #2E7D32.
+- Fonts: Poppins for headings, Inter for text (use next/font). Rounded corners (12px),
+  soft shadows, plenty of white space.
+- Layout of the editor page (desktop): top bar (logo, project name, buttons: Preview, Export;
+  later Save), LEFT panel (tools), CENTER (canvas on a light grid background), RIGHT panel
+  (layers + properties of the selected item). On a phone the panels stack under the canvas.
+- Home page: header (PackForge AI logo text + links Home / Editor), a hero with the headline
+  "Design print-ready packaging in minutes", a short line, and a gold "Start designing" button,
+  then 3 simple steps (1 Pick a box, 2 Describe your design, 3 Download), then a footer.
+- Show a small note near Export: "This is a draft file. A print shop must check it before printing."
+
+FOLDER STRUCTURE (Next.js)
+packforge-ai/
+  .env.local, .gitignore, package.json
+  app/        page.js (home), editor/page.js, api/diecut/route.js, api/ai/route.js
+  components/ EditorCanvas.js and small panels
+  lib/        dieCutService.js, aiService.js
+  public/     templates/ (3 test SVG box shapes), samples/ (sample AI images), mockups/ (box photos)
+
+.ENV.LOCAL FILE (create it with empty values, I will type the keys myself)
+DIECUT_API_KEY=
+DIECUT_BASE_URL=https://sandbox.api.diecuttemplates.com
+GEMINI_API_KEY=
+USE_MOCK_DIECUT=true
+USE_MOCK_AI=true
+
+DIE-CUT API INFORMATION (Die Cut Templates, "Dielines API", REST + JSON)
+Live URL:    https://api.diecuttemplates.com
+Sandbox URL: https://sandbox.api.diecuttemplates.com   (free for testing; same API key)
+Use the sandbox while building. Read the base URL from DIECUT_BASE_URL.
+Headers for every request:
+  Authorization: Bearer <DIECUT_API_KEY>
+  Content-Type: application/json
+  Dielines-Api-Version: 1.0
+Demo template: becf-11101 (Tuck Top Auto Bottom Box). It accepts custom dimensions and is FREE
+on sandbox and live (no credits). Use ONLY this template for real calls. Other templates need
+paid credits, so do not use them.
+Template details: GET /dieline-templates/mm/becf-11101
+  Variables: material (default 0.5 mm), length (100), width (50), height (150), and optional
+  ones (glue_flap, top_tuck_flap, dust_flap, bottom_tuck_flap, dimension_texts).
+Create a die-cut: POST /dieline-templates/becf-11101/dielines
+  Body: { "format": "svg", "variables": { "unit": "mm", "material": 0.5, "length": 100,
+          "width": 50, "height": 150, "dimension_texts": false } }
+Response (200): "dieline" object with id, format, url (download link), artwork_dimensions
+  {unit, width, height}, links. Download the SVG from "url" in the backend.
+Use "artwork_dimensions" to keep the artwork the same shape (same aspect ratio).
+Errors: status 400 with "message" and "errors"; show the message in simple words.
+Only the backend may call this API. Cache every result by size (same size = no second call).
+If there are screenshots or PDFs of the die-cut docs in this folder, read them.
+OPTIONAL LATER (only if I ask): API 3D mockup, POST /dielines/{dieline_id}/3d-mockups
+  (multipart: file, name, outside_design=true), sandbox only.
+
+=====================================================================
+PHASES (do one at a time, stop after each)
+=====================================================================
+
+PHASE 0: Project setup and home page
+Build:
+- Create the Next.js project (App Router, JavaScript, Tailwind) in this folder.
+- Set up the colors, fonts and base styles from the DESIGN BRIEF.
+- Home page exactly as described in the brief. The "Start designing" button opens /editor.
+- /editor shows a simple placeholder: "Editor coming in Phase 1".
+- Create .env.local (empty keys) and make sure it is in .gitignore.
+Done when: http://localhost:3000 shows a clean green and gold home page, the button opens
+/editor, and there are no errors in the terminal or browser console.
+
+PHASE 1: Editor page and box shapes
+Build:
+- The editor layout from the brief (top bar, left panel, center canvas, right panel).
+- Fabric.js canvas in the center (about 800 x 600, scales to the screen), light grid background.
+- Create 3 simple test box shapes as SVG files in public/templates: a tuck-top box, a sleeve
+  box and a small flat pouch-style shape. Draw flat layouts with panels and flaps. Cut lines
+  are solid dark lines, fold lines are dashed lines in another color.
+- Left panel section "Box shapes": 3 cards with a name and a small picture. Clicking a card
+  loads that shape in the center of the canvas, scaled to fit. Loading a new shape replaces the old one.
+- Zoom buttons (+, -, Fit). The shape (die-cut layer) is locked by default.
+Done when: I can click each of the 3 shapes and see it on the canvas, zoom works, nothing crashes.
+
+PHASE 2: Editor tools
+Build:
+- Left panel "Text": button "Add text". It adds "Your text" on the canvas. Double click edits it.
+- Right panel "Properties" for the selected item: for text show font (4 fonts), size, color
+  picker, bold. For images show opacity.
+- "Upload logo" button: accepts PNG, JPG or SVG up to 2 MB. Check the type and size, and show a
+  friendly error if wrong. The logo is added as an image layer.
+- Move, resize, rotate with handles. Delete with a button and the Delete key.
+- Right panel "Layers": a list of all items (name, lock icon, show/hide icon, up/down buttons).
+  Locking an item stops it from moving. The die-cut layer is locked and cannot be deleted.
+- "Background color" picker for the box area. Undo and Redo buttons.
+Done when: I can add text and a logo to a shape, change them, lock the logo, delete text,
+undo, and the die-cut lines never move.
+
+PHASE 3: AI artwork (sample images first)
+Build:
+- Left panel "AI artwork": a text box ("Describe your design", max 300 characters), 5 style
+  buttons (Modern, Festive, Minimal, Kids, Premium), and a "Generate artwork" button with a
+  loading spinner.
+- Backend route app/api/ai/route.js and lib/aiService.js. It checks the prompt (not empty,
+  max length), blocks a short list of bad words and famous brand names, and adds the style
+  words to the prompt.
+- Mock mode: return one of 3 nice sample images (create simple colorful pattern images in
+  public/samples). Real mode: call Gemini with GEMINI_API_KEY. Do one real test only when I ask.
+- Show the result as a preview with two buttons: "Use as background" and "Try again".
+  "Use as background" places the image behind the die-cut lines, scaled to cover the box.
+- Simple limit: max 10 generations per hour per browser. Friendly message when reached.
+- If the AI fails or times out, show: "AI is busy. You can still design with your own images."
+Done when: in mock mode I type a prompt, pick a style, click Generate, and see an image placed
+behind the die-cut lines. My key is not visible in the browser.
+
+PHASE 4: Die-cut by size
+Build:
+- Left panel "Box size": inputs for length, width, height in mm (allow 20 to 500) with
+  validation, and a "Get die-cut" button with loading state.
+- Backend route app/api/diecut/route.js and lib/dieCutService.js following the API information.
+  Mock mode returns the closest saved SVG. Real mode calls the SANDBOX with the demo template.
+- Cache by size in a local folder. Download the SVG and send it to the canvas as the locked die-cut layer.
+- Show a small box under the canvas: "Flat size: width x height mm" from artwork_dimensions.
+- Friendly errors (API down, bad size, no key).
+Done when: mock mode works for any size I type. After I add my key and set USE_MOCK_DIECUT=false,
+one real call returns a die-cut SVG that shows on the canvas, and the same size the second time
+comes from the cache.
+
+PHASE 5: Mockup preview and export
+Build:
+- "Preview" button opens a window with two tabs: "Flat design" and "On a box". "On a box" puts
+  the finished design on a box photo from public/mockups using a simple CSS or canvas tilt
+  (no real 3D). Add 2 sample box photos.
+- "Export" button: choose PNG or PDF, and a switch "Include die-cut lines".
+  PDF page size = the flat size in mm. Use jsPDF.
+- Show the note: "This is a draft file. A print shop must check it before printing."
+Done when: I can preview my design on a box photo, and the downloaded PNG and PDF open and
+look like the canvas.
+
+PHASE 6: Supabase (login and save)
+Build:
+- Tell me step by step how to create a free Supabase project and where to find the URL and
+  anon key. I will put them in .env.local myself.
+- Pages /signup and /login (email + password), logout button, and a protected /projects page.
+- Table "projects": id, user_id, name, canvas_json, thumbnail, created_at, updated_at.
+- Row Level Security so a user can only read, change and delete their own projects.
+- "Save" button in the editor (asks for a project name the first time). /projects page shows
+  cards with thumbnail, name, date, and buttons Open, Rename, Delete.
+Done when: I can sign up, save a design, refresh, and reopen it exactly as before. User B
+cannot open User A's project (test with 2 accounts).
+
+PHASE 7: Put it online
+Build:
+- Tell me step by step how to put the project on GitHub (without .env.local) and deploy on Vercel.
+- Move uploaded logos and AI images to Supabase Storage (Vercel cannot keep local files).
+  Move the die-cut cache to Supabase Storage too.
+- Tell me how to set the keys in Vercel settings.
+- Add a simple rate limit on the AI and die-cut routes.
+Done when: I have a live URL, and login, save, and export work on the live site.
+
+PHASE 8: Test and polish
+Build:
+- Test everything and fix bugs: select a template and edit text; save and reload; export and
+  open the file; user B cannot open user A's project; wrong file type and huge file are rejected;
+  works on phone and laptop; site still works if the AI key is removed; no key visible in the browser.
+- Friendly loading and error messages everywhere. Clean up the design to match the brief.
+- Write a short README (how to run, what each folder does) and a one-page "how it works" I can
+  use for my demo.
+Done when: all tests pass on the live URL.
+
+NOW START
+Do ONLY Phase 0. Then stop and wait for me to say "next".
+
+=====================  END COPY HERE  =====================s

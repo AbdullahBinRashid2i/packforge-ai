@@ -1,0 +1,25 @@
+{
+  "name": "packforge-ai",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start"
+  },
+  "dependencies": {
+    "@google/genai": "latest",
+    "fabric": "^6.6.0",
+    "jspdf": "latest",
+    "next": "latest",
+    "react": "latest",
+    "react-dom": "latest"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "tailwindcss": "^4"
+  },
+  "overrides": {
+    "magic-string": "^0.30.17"
+  }
+}

@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 440" width="560" height="440">
+  <!-- Cut lines (solid dark) -->
+  <path
+    d="M 40 130 L 65 115 L 65 325 L 40 310 Z"
+    fill="none"
+    stroke="#1B1B1B"
+    stroke-width="2"
+  />
+  <!-- Main body + top & bottom flaps outline -->
+  <path
+    d="M 65 115
+       L 185 115 L 185 75 L 195 65 L 265 65 L 275 75 L 275 115
+       L 395 115 L 395 55 Q 395 30 420 30 L 460 30 Q 485 30 485 55 L 485 115
+       L 485 325
+       L 485 385 L 395 385 L 395 325
+       L 275 325 L 275 375 L 185 375 L 185 325
+       L 65 325 Z"
+    fill="none"
+    stroke="#1B1B1B"
+    stroke-width="2"
+  />
+  <!-- Top left & right dust flaps -->
+  <path
+    d="M 65 115 L 75 70 L 145 70 L 155 115"
+    fill="none"
+    stroke="#1B1B1B"
+    stroke-width="2"
+  />
+  <path
+    d="M 275 115 L 285 70 L 355 70 L 365 115"
+    fill="none"
+    stroke="#1B1B1B"
+    stroke-width="2"
+  />
+  <!-- Bottom dust flaps -->
+  <path
+    d="M 65 325 L 75 370 L 145 370 L 155 325"
+    fill="none"
+    stroke="#1B1B1B"
+    stroke-width="2"
+  />
+  <path
+    d="M 275 325 L 285 370 L 355 370 L 365 325"
+    fill="none"
+    stroke="#1B1B1B"
+    stroke-width="2"
+  />
+
+  <!-- Fold lines (dashed dark green) -->
+  <!-- Vertical panel folds -->
+  <line x1="65" y1="115" x2="65" y2="325" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <line x1="155" y1="115" x2="155" y2="325" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <line x1="275" y1="115" x2="275" y2="325" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <line x1="365" y1="115" x2="365" y2="325" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+
+  <!-- Horizontal top & bottom folds -->
+  <line x1="65" y1="115" x2="485" y2="115" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <line x1="395" y1="70" x2="485" y2="70" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <line x1="65" y1="325" x2="485" y2="325" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+</svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 580 300" width="580" height="300">
+  <!-- Cut lines (solid dark): Glue flap + 4 sleeve panels -->
+  <path
+    d="M 30 60 L 65 45 L 545 45 L 545 255 L 65 255 L 30 240 Z"
+    fill="none"
+    stroke="#1B1B1B"
+    stroke-width="2"
+  />
+
+  <!-- Fold lines (dashed dark green) -->
+  <line x1="65" y1="45" x2="65" y2="255" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <line x1="205" y1="45" x2="205" y2="255" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <line x1="285" y1="45" x2="285" y2="255" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <line x1="425" y1="45" x2="425" y2="255" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+</svg>

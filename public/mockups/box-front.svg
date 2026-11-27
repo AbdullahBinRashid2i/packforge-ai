@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540" width="800" height="540">
+  <defs>
+    <linearGradient id="studioBg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#EEF2F0" />
+      <stop offset="70%" stop-color="#FAF9F5" />
+      <stop offset="100%" stop-color="#E2E8E5" />
+    </linearGradient>
+    <radialGradient id="floorShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0B4635" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#0B4635" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <!-- Studio background and table surface -->
+  <rect width="800" height="540" fill="url(#studioBg)" />
+  <ellipse cx="400" cy="455" rx="230" ry="34" fill="url(#floorShadow)" />
+  <!-- Simple front-facing box base -->
+  <rect x="215" y="95" width="370" height="350" rx="8" fill="#FFFFFF" stroke="#D5DDD9" stroke-width="2" />
+  <!-- Subtle top flap crease -->
+  <line x1="215" y1="140" x2="585" y2="140" stroke="#E6ECE9" stroke-width="2" />
+</svg>

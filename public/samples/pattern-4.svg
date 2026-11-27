@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <linearGradient id="chocoBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3E2314" />
+      <stop offset="100%" stop-color="#5C3420" />
+    </linearGradient>
+    <pattern id="cookiePattern" width="140" height="140" patternUnits="userSpaceOnUse">
+      <circle cx="40" cy="40" r="22" fill="#C68B59" />
+      <circle cx="33" cy="34" r="3" fill="#2A150B" />
+      <circle cx="46" cy="36" r="2.5" fill="#2A150B" />
+      <circle cx="38" cy="48" r="3" fill="#2A150B" />
+      <circle cx="49" cy="46" r="2" fill="#2A150B" />
+      <path d="M105 85 L108 94 L118 94 L110 100 L113 110 L105 104 L97 110 L100 100 L92 94 L102 94 Z" fill="#E6B655" opacity="0.85" />
+      <circle cx="105" cy="35" r="4" fill="#FAF0DC" opacity="0.4" />
+      <circle cx="35" cy="108" r="5" fill="#E6B655" opacity="0.45" />
+    </pattern>
+  </defs>
+  <rect width="800" height="600" fill="url(#chocoBg)" />
+  <rect width="800" height="600" fill="url(#cookiePattern)" />
+</svg>

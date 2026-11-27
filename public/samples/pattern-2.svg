@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FAF9F5" />
+      <stop offset="100%" stop-color="#F5E6C4" />
+    </linearGradient>
+    <pattern id="festive" width="120" height="120" patternUnits="userSpaceOnUse">
+      <circle cx="25" cy="25" r="7" fill="#C8941A" opacity="0.55" />
+      <circle cx="90" cy="40" r="5" fill="#0B4635" opacity="0.45" />
+      <rect x="55" y="75" width="14" height="14" rx="3" transform="rotate(25 62 82)" fill="#C0392B" opacity="0.4" />
+      <path d="M 15 95 Q 30 75 45 95" fill="none" stroke="#0B4635" stroke-width="2.5" stroke-linecap="round" opacity="0.35" />
+      <polygon points="95,85 99,95 110,95 101,101 104,111 95,105 86,111 89,101 80,95 91,95" fill="#C8941A" opacity="0.5" />
+    </pattern>
+  </defs>
+  <rect width="800" height="600" fill="url(#bg2)" />
+  <rect width="800" height="600" fill="url(#festive)" />
+</svg>

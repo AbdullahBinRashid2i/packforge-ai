@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <linearGradient id="skyKids" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#DDF2FF" />
+      <stop offset="100%" stop-color="#F2FAFF" />
+    </linearGradient>
+    <pattern id="cloudsStars" width="150" height="150" patternUnits="userSpaceOnUse">
+      <g fill="#FFFFFF" opacity="0.9">
+        <circle cx="42" cy="55" r="16" />
+        <circle cx="58" cy="48" r="20" />
+        <circle cx="76" cy="56" r="15" />
+        <rect x="42" y="52" width="34" height="19" rx="8" />
+      </g>
+      <path d="M115 95 L118 104 L128 104 L120 110 L123 119 L115 113 L107 119 L110 110 L102 104 L112 104 Z" fill="#FFC857" />
+      <circle cx="25" cy="115" r="4" fill="#FF8FA3" opacity="0.8" />
+    </pattern>
+  </defs>
+  <rect width="800" height="600" fill="url(#skyKids)" />
+  <rect width="800" height="600" fill="url(#cloudsStars)" />
+</svg>

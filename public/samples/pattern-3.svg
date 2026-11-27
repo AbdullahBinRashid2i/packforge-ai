@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFF4E0" />
+      <stop offset="100%" stop-color="#FFE0B2" />
+    </linearGradient>
+    <pattern id="kids" width="100" height="100" patternUnits="userSpaceOnUse">
+      <circle cx="25" cy="30" r="14" fill="#F4A261" opacity="0.45" />
+      <circle cx="75" cy="70" r="11" fill="#2A9D8F" opacity="0.4" />
+      <circle cx="75" cy="22" r="7" fill="#E76F51" opacity="0.45" />
+      <path d="M 10 80 Q 30 65 50 80" fill="none" stroke="#E9C46A" stroke-width="4" stroke-linecap="round" opacity="0.65" />
+    </pattern>
+  </defs>
+  <rect width="800" height="600" fill="url(#bg3)" />
+  <rect width="800" height="600" fill="url(#kids)" />
+</svg>

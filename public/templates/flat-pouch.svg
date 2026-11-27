@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 440" width="360" height="440">
+  <!-- Cut lines (solid dark): Flat pouch with tear notches and rounded bottom -->
+  <path
+    d="M 60 40
+       L 300 40
+       L 300 72 L 290 78 L 300 84
+       L 300 375 Q 300 400 275 400
+       L 85 400 Q 60 400 60 375
+       L 60 84 L 70 78 L 60 72
+       Z"
+    fill="none"
+    stroke="#1B1B1B"
+    stroke-width="2"
+  />
+
+  <!-- Fold / heat-seal lines (dashed dark green) -->
+  <!-- Top seal line -->
+  <line x1="60" y1="78" x2="300" y2="78" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <!-- Left & right side seal lines -->
+  <line x1="82" y1="40" x2="82" y2="395" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <line x1="278" y1="40" x2="278" y2="395" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+  <!-- Bottom fold/gusset line -->
+  <line x1="60" y1="365" x2="300" y2="365" stroke="#0B4635" stroke-width="1.5" stroke-dasharray="6,4" />
+</svg>

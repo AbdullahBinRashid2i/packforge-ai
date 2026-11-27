@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <linearGradient id="luxCream" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FAF9F5" />
+      <stop offset="100%" stop-color="#EFE9D8" />
+    </linearGradient>
+    <pattern id="artDeco" width="100" height="100" patternUnits="userSpaceOnUse">
+      <path d="M0 100 A50 50 0 0 1 100 100" fill="none" stroke="#C8941A" stroke-width="2" opacity="0.55" />
+      <path d="M15 100 A35 35 0 0 1 85 100" fill="none" stroke="#0B4635" stroke-width="1.5" opacity="0.35" />
+      <path d="M30 100 A20 20 0 0 1 70 100" fill="none" stroke="#C8941A" stroke-width="1.5" opacity="0.55" />
+    </pattern>
+  </defs>
+  <rect width="800" height="600" fill="url(#luxCream)" />
+  <rect width="800" height="600" fill="url(#artDeco)" />
+</svg>
