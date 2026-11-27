@@ -7,7 +7,9 @@
 4. **API Keys & Billing:**
    - Added `DIECUT_API_KEY` (Sandbox) and tested real Die-Cut API.
    - Tested Google Gemini image generation (`limit: 0` on free tier), Pollinations (`402`), and Hugging Face (`402`), and hit Google Cloud card verification error `OR_BACR2_31`.
-   - Added **OpenAI `gpt-image-1-mini`** (`1536x1024`, `medium` quality) as primary real-mode AI artwork generator when `OPENAI_API_KEY` is set (cost-optimized for frequent testing), with automatic fallback to **free Gemini SVG pattern generation** (`gemini-3.5-flash-lite` / `gemini-3.8-flash`) and 12 pre-made sample patterns in `public/samples/`.
+   - Added **OpenAI `gpt-image-1-mini`** (`1536x1024`, `medium` quality) + **`gpt-4.1-mini`** structured multi-layer packaging planner so one prompt generates the **entire product box** (seamless background, transparent-background hero product illustration, transparent-background brand logo, and panel-oriented text across Front, Back, Left/Right Sides rotated `-90°`/`+90°`, and Top Tuck Flap rotated `180°`), with automatic fallback to **free Gemini SVG pattern generation**.
+   - Built **exact die-cut silhouette clipping** (`lib/dieCutMask.js`) so backgrounds, illustrations, and text cut cleanly along the exact die-cut perimeter (including real Dielines API SVGs with `pt` units and `viewBox` offsets).
+   - Added **AI Designer** (prompt-first result view) + **Edit Mode** toggle (`components/EditorWorkspace.js`) so users generate the full box first and switch to Edit Mode only if they want to customize individual layers.
    - Removed the 10/hour AI rate limit in `app/api/ai/route.js` while testing.
 5. **End-to-End Verification & GitHub:** Asked to test everything, maintain `SESSION_SUMMARY.md`, and push every change to `https://github.com/AbdullahBinRashid2i/packforge-ai`.
 
@@ -15,11 +17,12 @@
 
 ## What Was Fixed & Built
 - **Production Build Fix (`package.json`):** Added `overrides` for `magic-string` (`^0.30.17`) so Tailwind CSS v4 builds cleanly on Node `v20.11.1`.
-- **Canvas, Grid & Clipping (`components/EditorCanvas.js`):**
-  - Made the Fabric canvas background transparent so the light grid shows behind it (while keeping white `#FFFFFF` during export).
-  - Scoped **Background color** to the box area instead of the entire 800×600 canvas.
-  - Clipped **AI Artwork** to the die-cut bounds, locked it by default so it isn't dragged accidentally, and re-scaled/re-centered it automatically when switching box sizes.
-  - Normalized real Dielines API SVG strokes (`#00FF00` → dashed dark-green fold lines, `#FF0000`/`#000000` → solid dark cut lines).
+- **Exact Die-Cut Clipping & Panel Orientation (`lib/dieCutMask.js`, `components/EditorCanvas.js`):**
+  - Built planar wall-following silhouette extractor (`buildDieCutMaskSvg`) + panel detector (`extractDieCutPanels`) + SVG unit/viewBox mapper (`getSvgUnitScale`).
+  - Clipped `Box background`, `AI Background`, `AI Product`, `AI Brand Logo`, and all panel texts strictly inside the exact cut perimeter, with automatic re-layout when switching templates or custom mm sizes and automatic contrast-safe backing cards.
+- **Prompt-First AI Designer + Edit Mode (`components/EditorWorkspace.js`, `lib/aiService.js`):**
+  - One prompt generates a complete multi-layer box (`gpt-4.1-mini` JSON brief + `gpt-image-1-mini` background + transparent hero product + transparent logo) placed onto Front, Back, rotated Side (`-90°`/`+90°`), and inverted Top Flap (`180°`) panels.
+  - Added `AI Designer` / `Edit Mode` switcher so manual tools (`Add text`, `Upload logo`, `Background color`, `Properties`, `Layers`) appear when customizing.
 - **Fonts, Project Name & Undo Sync (`components/EditorCanvas.js`, `components/EditorWorkspace.js`):**
   - Resolved `Poppins` and `Inter` CSS variables for Fabric `IText`.
   - Synced `bgColor` on Undo/Redo and made the project name editable in the top bar.

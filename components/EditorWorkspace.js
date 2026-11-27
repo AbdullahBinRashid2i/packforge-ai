@@ -63,11 +63,16 @@ export default function EditorWorkspace() {
   const [errorMsg, setErrorMsg] = useState(null);
   const [statusMsg, setStatusMsg] = useState(null);
 
+  // Workspace mode: "ai" (prompt-first result view) or "edit" (full manual layer editor)
+  const [workspaceMode, setWorkspaceMode] = useState("ai");
+  const [hasGeneratedDesign, setHasGeneratedDesign] = useState(false);
+
   // AI artwork state
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiStyle, setAiStyle] = useState("Modern");
   const [aiLoading, setAiLoading] = useState(false);
   const [aiPreviewUrl, setAiPreviewUrl] = useState(null);
+  const [aiDesignPack, setAiDesignPack] = useState(null);
   const [aiAttempt, setAiAttempt] = useState(0);
 
   // Custom box size (die-cut by size) state
@@ -181,12 +186,26 @@ export default function EditorWorkspace() {
       }
 
       setAiPreviewUrl(data.imageUrl);
+      setAiDesignPack(data.designPack || null);
       setAiAttempt(nextAttempt);
-      setStatusMsg(
-        data.mode === "mock"
-          ? "Sample AI artwork ready"
-          : "AI artwork ready"
-      );
+
+      // Automatically build the complete multi-layer box design right on the canvas
+      if (data.designPack) {
+        await canvasRef.current?.applyFullAIDesign(data.designPack);
+        setHasGeneratedDesign(true);
+        if (data.designPack?.plan?.productName) {
+          setProjectName(data.designPack.plan.productName);
+        }
+        setStatusMsg(
+          data.mode === "mock"
+            ? "Sample multi-layer box ready (click Edit Mode to customize)"
+            : `Full ${data.provider || "AI"} box design ready`
+        );
+      } else if (data.imageUrl) {
+        await canvasRef.current?.setArtworkBackground(data.imageUrl);
+        setHasGeneratedDesign(true);
+        setStatusMsg("AI artwork placed inside die-cut");
+      }
     } catch {
       setErrorMsg("AI is busy. You can still design with your own images.");
     } finally {
@@ -195,9 +214,14 @@ export default function EditorWorkspace() {
   };
 
   const handleUseArtwork = () => {
+    if (aiDesignPack) {
+      canvasRef.current?.applyFullAIDesign(aiDesignPack);
+      setStatusMsg("Applied full multi-layer AI design");
+      return;
+    }
     if (!aiPreviewUrl) return;
     canvasRef.current?.setArtworkBackground(aiPreviewUrl);
-    setStatusMsg("Placed artwork behind die-cut lines");
+    setStatusMsg("Placed artwork inside die-cut lines");
   };
 
   const handleGetDieCut = async (e) => {
@@ -280,7 +304,33 @@ export default function EditorWorkspace() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-          <span className="hidden md:inline text-[11px] text-ink/60">
+          {/* Prompt-first AI Mode vs Full Edit Mode switch */}
+          <div className="flex items-center bg-panel rounded-[12px] p-1 border border-primary/10">
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode("ai")}
+              className={`px-3 py-1 rounded-[10px] text-xs font-semibold transition cursor-pointer ${
+                workspaceMode === "ai"
+                  ? "bg-primary text-white shadow-sm"
+                  : "text-ink/75 hover:text-primary"
+              }`}
+            >
+              AI Designer
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode("edit")}
+              className={`px-3 py-1 rounded-[10px] text-xs font-semibold transition cursor-pointer ${
+                workspaceMode === "edit"
+                  ? "bg-primary text-white shadow-sm"
+                  : "text-ink/75 hover:text-primary"
+              }`}
+            >
+              Edit Mode
+            </button>
+          </div>
+
+          <span className="hidden xl:inline text-[11px] text-ink/60">
             This is a draft file. A print shop must check it before printing.
           </span>
           <button
@@ -300,10 +350,14 @@ export default function EditorWorkspace() {
         </div>
       </header>
 
-      {/* Main Workspace: Left panel + Center canvas + Right panel (stacks on phone) */}
+      {/* Main Workspace: AI Designer (2 cols) or Full Edit Mode (3 cols) */}
       <main className="flex-1 max-w-[1440px] w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT PANEL: Box shapes + Text + Logo + Background color */}
-        <aside className="lg:col-span-3 order-2 lg:order-1 bg-panel rounded-[12px] p-4 shadow-sm border border-primary/10 space-y-5">
+        {/* LEFT PANEL */}
+        <aside
+          className={`${
+            workspaceMode === "ai" ? "lg:col-span-4" : "lg:col-span-3"
+          } order-2 lg:order-1 bg-panel rounded-[12px] p-4 shadow-sm border border-primary/10 space-y-5`}
+        >
           {/* Box shapes */}
           <div>
             <h2 className="text-base font-semibold text-primary mb-1">
@@ -411,23 +465,27 @@ export default function EditorWorkspace() {
             </button>
           </form>
 
-          {/* AI artwork */}
+          {/* AI Full Box Generator */}
           <div className="border-t border-primary/10 pt-4 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-primary">
-                AI artwork
+                AI Full Box Design
               </h2>
               <span className="text-[11px] text-ink/60">
                 {aiPrompt.length}/300
               </span>
             </div>
+            <p className="text-[11px] text-ink/70">
+              AI creates the background, product art, logo, and all panel text
+              automatically.
+            </p>
 
             <textarea
               rows={3}
               maxLength={300}
               value={aiPrompt}
               onChange={(e) => setAiPrompt(e.target.value)}
-              placeholder="Describe your design (e.g. warm chocolate cookies with gold stars)"
+              placeholder="Describe your product box (e.g. Golden butter biscuit box for Mama's Bakery with chocolate chips)"
               className="w-full rounded-[12px] border border-primary/20 bg-white px-3 py-2 text-xs text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary resize-none"
             />
 
@@ -461,106 +519,105 @@ export default function EditorWorkspace() {
               {aiLoading && (
                 <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
               )}
-              {aiLoading ? "Generating..." : "Generate artwork"}
+              {aiLoading ? "Designing full box..." : "Generate full box"}
             </button>
 
-            {/* Preview + Use as background / Try again */}
-            {aiPreviewUrl && (
-              <div className="bg-white rounded-[12px] p-2.5 border border-primary/15 space-y-2">
-                <div className="w-full h-28 rounded-lg overflow-hidden bg-bg border border-primary/10">
-                  <img
-                    src={aiPreviewUrl}
-                    alt="AI artwork preview"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={handleUseArtwork}
-                    className="py-1.5 px-2 rounded-[12px] bg-primary text-white text-xs font-semibold hover:opacity-90 cursor-pointer"
-                  >
-                    Use as background
-                  </button>
-                  <button
-                    type="button"
-                    disabled={aiLoading}
-                    onClick={() => handleGenerateArtwork(aiAttempt + 1)}
-                    className="py-1.5 px-2 rounded-[12px] bg-panel text-primary text-xs font-semibold hover:bg-primary/10 cursor-pointer disabled:opacity-50"
-                  >
-                    Try again
-                  </button>
-                </div>
+            {hasGeneratedDesign && (
+              <div className="bg-white rounded-[12px] p-2.5 border border-primary/15 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={aiLoading}
+                  onClick={() => handleGenerateArtwork(aiAttempt + 1)}
+                  className="py-1.5 px-2 rounded-[12px] bg-panel text-primary text-xs font-semibold hover:bg-primary/10 cursor-pointer disabled:opacity-50"
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWorkspaceMode("edit")}
+                  className="py-1.5 px-2 rounded-[12px] bg-primary text-white text-xs font-semibold hover:opacity-90 cursor-pointer"
+                >
+                  Edit layers →
+                </button>
               </div>
             )}
           </div>
 
-          {/* Text & Logo tools */}
-          <div className="border-t border-primary/10 pt-4 space-y-3">
-            <h2 className="text-base font-semibold text-primary">
-              Text &amp; Logo
-            </h2>
+          {/* Manual tools only shown in Edit Mode so AI Designer stays clean */}
+          {workspaceMode === "edit" && (
+            <>
+              {/* Text & Logo tools */}
+              <div className="border-t border-primary/10 pt-4 space-y-3">
+                <h2 className="text-base font-semibold text-primary">
+                  Text &amp; Logo
+                </h2>
 
-            <button
-              type="button"
-              onClick={() => {
-                setErrorMsg(null);
-                canvasRef.current?.addText();
-                setStatusMsg("Added text (double-click to edit)");
-              }}
-              className="w-full py-2.5 px-4 rounded-[12px] bg-primary text-white text-sm font-semibold hover:opacity-90 transition cursor-pointer"
-            >
-              Add text
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    canvasRef.current?.addText();
+                    setStatusMsg("Added text (double-click to edit)");
+                  }}
+                  className="w-full py-2.5 px-4 rounded-[12px] bg-primary text-white text-sm font-semibold hover:opacity-90 transition cursor-pointer"
+                >
+                  Add text
+                </button>
 
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml"
-              onChange={handleLogoUpload}
-              className="hidden"
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="w-full py-2.5 px-4 rounded-[12px] bg-white border border-primary/25 text-primary text-sm font-semibold hover:bg-primary hover:text-white transition cursor-pointer"
-            >
-              Upload logo
-            </button>
-            <p className="text-[11px] text-ink/65">
-              PNG, JPG, or SVG up to 2 MB.
-            </p>
-          </div>
-
-          {/* Box background color */}
-          <div className="border-t border-primary/10 pt-4">
-            <h2 className="text-base font-semibold text-primary mb-2">
-              Background color
-            </h2>
-            <div className="flex items-center justify-between bg-white rounded-[12px] p-2.5 border border-primary/10">
-              <span className="text-xs text-ink/75">Box color</span>
-              <div className="flex items-center gap-2">
                 <input
-                  type="color"
-                  value={bgColor}
-                  onChange={(e) => handleBackgroundChange(e.target.value)}
-                  className="w-9 h-8 rounded cursor-pointer border border-primary/20"
-                  aria-label="Box background color"
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml"
+                  onChange={handleLogoUpload}
+                  className="hidden"
                 />
                 <button
                   type="button"
-                  onClick={() => handleBackgroundChange("#FFFFFF")}
-                  className="text-xs text-primary hover:underline cursor-pointer"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full py-2.5 px-4 rounded-[12px] bg-white border border-primary/25 text-primary text-sm font-semibold hover:bg-primary hover:text-white transition cursor-pointer"
                 >
-                  Reset
+                  Upload logo
                 </button>
+                <p className="text-[11px] text-ink/65">
+                  PNG, JPG, or SVG up to 2 MB.
+                </p>
               </div>
-            </div>
-          </div>
+
+              {/* Box background color */}
+              <div className="border-t border-primary/10 pt-4">
+                <h2 className="text-base font-semibold text-primary mb-2">
+                  Background color
+                </h2>
+                <div className="flex items-center justify-between bg-white rounded-[12px] p-2.5 border border-primary/10">
+                  <span className="text-xs text-ink/75">Box color</span>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={bgColor}
+                      onChange={(e) => handleBackgroundChange(e.target.value)}
+                      className="w-9 h-8 rounded cursor-pointer border border-primary/20"
+                      aria-label="Box background color"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleBackgroundChange("#FFFFFF")}
+                      className="text-xs text-primary hover:underline cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
         </aside>
 
         {/* CENTER: Canvas + Zoom & Undo/Redo controls */}
-        <section className="lg:col-span-6 order-1 lg:order-2 flex flex-col items-center gap-3">
+        <section
+          className={`${
+            workspaceMode === "ai" ? "lg:col-span-8" : "lg:col-span-6"
+          } order-1 lg:order-2 flex flex-col items-center gap-3`}
+        >
           {/* Toolbar: Undo/Redo + Zoom */}
           <div className="w-full flex flex-wrap items-center justify-between gap-2 bg-panel rounded-[12px] px-4 py-2.5 border border-primary/10">
             <div className="flex items-center gap-2">
@@ -656,20 +713,22 @@ export default function EditorWorkspace() {
           </div>
         </section>
 
-        {/* RIGHT PANEL: Properties + Layers */}
-        <LayersPanel
-          layers={layers}
-          selectedItem={selectedItem}
-          onUpdateProp={(prop, val) =>
-            canvasRef.current?.updateSelectedProp(prop, val)
-          }
-          onDeleteSelected={() => canvasRef.current?.deleteSelected()}
-          onSelectLayer={(id) => canvasRef.current?.selectLayer(id)}
-          onToggleLock={(id) => canvasRef.current?.toggleLockLayer(id)}
-          onToggleVisible={(id) => canvasRef.current?.toggleVisibleLayer(id)}
-          onMoveLayer={(id, dir) => canvasRef.current?.moveLayer(id, dir)}
-          onDeleteLayer={(id) => canvasRef.current?.deleteLayer(id)}
-        />
+        {/* RIGHT PANEL: Properties + Layers (shown in Edit Mode) */}
+        {workspaceMode === "edit" && (
+          <LayersPanel
+            layers={layers}
+            selectedItem={selectedItem}
+            onUpdateProp={(prop, val) =>
+              canvasRef.current?.updateSelectedProp(prop, val)
+            }
+            onDeleteSelected={() => canvasRef.current?.deleteSelected()}
+            onSelectLayer={(id) => canvasRef.current?.selectLayer(id)}
+            onToggleLock={(id) => canvasRef.current?.toggleLockLayer(id)}
+            onToggleVisible={(id) => canvasRef.current?.toggleVisibleLayer(id)}
+            onMoveLayer={(id, dir) => canvasRef.current?.moveLayer(id, dir)}
+            onDeleteLayer={(id) => canvasRef.current?.deleteLayer(id)}
+          />
+        )}
       </main>
 
       <PreviewModal

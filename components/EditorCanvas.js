@@ -8,6 +8,11 @@ import {
   useCallback,
 } from "react";
 import * as fabric from "fabric";
+import {
+  buildDieCutMaskSvg,
+  extractDieCutPanels,
+  getSvgUnitScale,
+} from "../lib/dieCutMask";
 
 const CANVAS_WIDTH = 800;
 const CANVAS_HEIGHT = 600;
@@ -19,6 +24,7 @@ const CUSTOM_PROPS = [
   "isDieCut",
   "isArtworkBg",
   "isBoxBg",
+  "isAiLayer",
   "fontLabel",
   "locked",
   "selectable",
@@ -31,6 +37,35 @@ const CUSTOM_PROPS = [
   "hasControls",
   "hasBorders",
 ];
+
+function applyFillRecursive(obj, color) {
+  if (!obj) return;
+  if (typeof obj.getObjects === "function") {
+    obj.getObjects().forEach((child) => applyFillRecursive(child, color));
+  } else {
+    obj.set({ fill: color, stroke: null });
+  }
+}
+
+function readFillRecursive(obj) {
+  if (!obj) return "#FFFFFF";
+  if (typeof obj.getObjects === "function") {
+    const first = obj.getObjects()[0];
+    return typeof first?.fill === "string" ? first.fill : "#FFFFFF";
+  }
+  return typeof obj.fill === "string" ? obj.fill : "#FFFFFF";
+}
+
+function isDarkHex(hex) {
+  if (typeof hex !== "string") return false;
+  const clean = hex.replace("#", "").trim();
+  if (clean.length !== 6) return false;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some(Number.isNaN)) return false;
+  return 0.299 * r + 0.587 * g + 0.114 * b < 140;
+}
 
 function makeId() {
   return `layer_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -69,6 +104,390 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   const canvasElRef = useRef(null);
   const fabricRef = useRef(null);
   const boxBgColorRef = useRef("#FFFFFF");
+  const maskTemplateRef = useRef(null);
+  const dieCutMetaRef = useRef(null);
+  const lastDesignPackRef = useRef(null);
+
+  const createDieCutClipPath = useCallback(async () => {
+    const tpl = maskTemplateRef.current;
+    if (!tpl) return null;
+    const clip = await tpl.clone();
+    clip.set({
+      absolutePositioned: true,
+      selectable: false,
+      evented: false,
+    });
+    return clip;
+  }, []);
+
+  // Place all AI-generated layers (background, hero product, logo, panel-oriented text) inside the die-cut
+  const renderFullAIDesign = useCallback(
+    async (canvas, designPack) => {
+      if (!canvas || !designPack) return;
+      const { backgroundUrl, heroUrl, logoUrl, plan } = designPack;
+      const colors = plan?.colors || {};
+
+      // 1. Replace any previous AI-generated layers
+      const prevAi = canvas
+        .getObjects()
+        .filter((obj) => obj.isArtworkBg === true || obj.isAiLayer === true);
+      prevAi.forEach((obj) => canvas.remove(obj));
+
+      // 2. Update exact-shape Box background color
+      if (colors.bg) {
+        boxBgColorRef.current = colors.bg;
+        const boxBg = canvas.getObjects().find((obj) => obj.isBoxBg === true);
+        if (boxBg) applyFillRecursive(boxBg, colors.bg);
+        onBoxBgChange?.(colors.bg);
+      }
+
+      const dieCut = canvas.getObjects().find((obj) => obj.isDieCut === true);
+      const boxW = dieCut ? dieCut.getScaledWidth() : CANVAS_WIDTH;
+      const boxH = dieCut ? dieCut.getScaledHeight() : CANVAS_HEIGHT;
+      const boxCX = dieCut ? dieCut.left : CANVAS_WIDTH / 2;
+      const boxCY = dieCut ? dieCut.top : CANVAS_HEIGHT / 2;
+
+      // 3. Full-bleed AI Background clipped strictly inside the die-cut outline
+      if (backgroundUrl) {
+        const bgImg = await fabric.FabricImage.fromURL(backgroundUrl);
+        const bgScale = Math.max(
+          boxW / (bgImg.width || boxW),
+          boxH / (bgImg.height || boxH)
+        );
+        bgImg.scale(bgScale);
+        bgImg.set({
+          id: makeId(),
+          layerName: "AI Background",
+          isArtworkBg: true,
+          left: boxCX,
+          top: boxCY,
+          originX: "center",
+          originY: "center",
+          clipPath: await createDieCutClipPath(),
+          locked: true,
+          selectable: false,
+          evented: false,
+          lockMovementX: true,
+          lockMovementY: true,
+          lockRotation: true,
+          lockScalingX: true,
+          lockScalingY: true,
+          hasControls: false,
+          hasBorders: false,
+          dirty: true,
+        });
+        canvas.add(bgImg);
+      }
+
+      // Helper to map raw SVG panel bounds (accounting for viewBox origin & pt/mm unit scaling) to canvas coordinates
+      const meta = dieCutMetaRef.current;
+      const u = meta?.unitScale || 1;
+      const vx = meta?.panels?.viewBox?.minX || 0;
+      const vy = meta?.panels?.viewBox?.minY || 0;
+      const mapPanel = (panel) => {
+        if (!panel || !meta) return null;
+        return {
+          cx:
+            CANVAS_WIDTH / 2 +
+            ((panel.x + panel.width / 2 - vx) * u - meta.svgCenterX) * meta.scale,
+          cy:
+            CANVAS_HEIGHT / 2 +
+            ((panel.y + panel.height / 2 - vy) * u - meta.svgCenterY) * meta.scale,
+          w: panel.width * u * meta.scale,
+          h: panel.height * u * meta.scale,
+        };
+      };
+
+      const front = mapPanel(meta?.panels?.front) || {
+        cx: boxCX,
+        cy: boxCY,
+        w: boxW * 0.45,
+        h: boxH * 0.6,
+      };
+      const back = mapPanel(meta?.panels?.back);
+      const leftSide = mapPanel(meta?.panels?.leftSide);
+      const rightSide = mapPanel(meta?.panels?.rightSide);
+      const topFlap = mapPanel(meta?.panels?.topFlap);
+
+      // Soft translucent card behind text/logo groups so text stays super readable over busy patterns.
+      // Guarantee card color contrasts sharply with textColor!
+      const titleIsDark = isDarkHex(colors.titleColor || "#1B1B1B");
+      const safeCardFill = titleIsDark
+        ? "#FAF9F5"
+        : isDarkHex(colors.bg)
+        ? colors.bg
+        : "#0B4635";
+      const safeTitleFill = titleIsDark
+        ? colors.titleColor || "#1B1B1B"
+        : colors.titleColor || "#FAF9F5";
+      const safeBrandFill = titleIsDark
+        ? isDarkHex(colors.accentBg)
+          ? colors.accentBg
+          : "#0B4635"
+        : !isDarkHex(colors.accentBg)
+        ? colors.accentBg
+        : "#F2D07B";
+      const safeSubtitleFill = titleIsDark
+        ? isDarkHex(colors.subtitleColor)
+          ? colors.subtitleColor
+          : "#1B1B1B"
+        : !isDarkHex(colors.subtitleColor)
+        ? colors.subtitleColor
+        : "#FAF9F5";
+
+      const addBackingCard = async ({ layerName, x, y, w, h, angle = 0, opacity = 0.88 }) => {
+        const card = new fabric.Rect({
+          id: makeId(),
+          layerName,
+          isAiLayer: true,
+          left: x,
+          top: y,
+          originX: "center",
+          originY: "center",
+          width: w,
+          height: h,
+          rx: 10,
+          ry: 10,
+          fill: safeCardFill,
+          opacity,
+          angle,
+          clipPath: await createDieCutClipPath(),
+          locked: false,
+        });
+        canvas.add(card);
+      };
+
+      const addPanelText = async (
+        text,
+        { layerName, x, y, maxW, fontSize, fontLabel, fill, fontWeight = "normal", angle = 0 }
+      ) => {
+        if (!text) return;
+        const tObj = new fabric.IText(text, {
+          id: makeId(),
+          layerName,
+          isAiLayer: true,
+          left: x,
+          top: y,
+          originX: "center",
+          originY: "center",
+          fontFamily: resolveFontFamily(fontLabel),
+          fontLabel,
+          fontSize,
+          fill,
+          fontWeight,
+          textAlign: "center",
+          angle,
+          clipPath: await createDieCutClipPath(),
+          locked: false,
+        });
+        if (maxW && tObj.width > maxW) {
+          const fitScale = maxW / tObj.width;
+          tObj.set("fontSize", Math.max(8, Math.floor(fontSize * fitScale)));
+        }
+        canvas.add(tObj);
+      };
+
+      // 4. Front Panel: Soft backdrop, Brand Logo, Brand Name, Product Title, Hero Illustration, Tagline
+      await addBackingCard({
+        layerName: "Front Backdrop",
+        x: front.cx,
+        y: front.cy,
+        w: front.w * 0.9,
+        h: front.h * 0.9,
+        opacity: 0.78,
+      });
+
+      if (logoUrl) {
+        const logoImg = await fabric.FabricImage.fromURL(logoUrl);
+        const maxLogoW = Math.min(front.w * 0.34, front.h * 0.2);
+        const lScale = Math.min(
+          maxLogoW / (logoImg.width || maxLogoW),
+          maxLogoW / (logoImg.height || maxLogoW)
+        );
+        logoImg.scale(lScale);
+        logoImg.set({
+          id: makeId(),
+          layerName: "AI Brand Logo",
+          isAiLayer: true,
+          left: front.cx,
+          top: front.cy - front.h * 0.34,
+          originX: "center",
+          originY: "center",
+          clipPath: await createDieCutClipPath(),
+          locked: false,
+        });
+        canvas.add(logoImg);
+      }
+
+      await addPanelText(plan?.brandName, {
+        layerName: `Brand: ${plan?.brandName}`,
+        x: front.cx,
+        y: front.cy - front.h * (logoUrl ? 0.19 : 0.32),
+        maxW: front.w * 0.84,
+        fontSize: Math.max(12, Math.round(front.w * 0.115)),
+        fontLabel: "Poppins",
+        fill: safeBrandFill,
+        fontWeight: "bold",
+      });
+
+      await addPanelText(plan?.productName, {
+        layerName: `Title: ${plan?.productName}`,
+        x: front.cx,
+        y: front.cy - front.h * (logoUrl ? 0.08 : 0.18),
+        maxW: front.w * 0.84,
+        fontSize: Math.max(14, Math.round(front.w * 0.135)),
+        fontLabel: "Poppins",
+        fill: safeTitleFill,
+        fontWeight: "bold",
+      });
+
+      if (heroUrl) {
+        const heroImg = await fabric.FabricImage.fromURL(heroUrl);
+        const maxHeroW = front.w * 0.76;
+        const maxHeroH = front.h * 0.42;
+        const hScale = Math.min(
+          maxHeroW / (heroImg.width || maxHeroW),
+          maxHeroH / (heroImg.height || maxHeroH)
+        );
+        heroImg.scale(hScale);
+        heroImg.set({
+          id: makeId(),
+          layerName: `AI Product: ${plan?.productName || "Hero"}`,
+          isAiLayer: true,
+          left: front.cx,
+          top: front.cy + front.h * 0.16,
+          originX: "center",
+          originY: "center",
+          clipPath: await createDieCutClipPath(),
+          locked: false,
+        });
+        canvas.add(heroImg);
+      }
+
+      await addPanelText(plan?.tagline, {
+        layerName: "Front: Tagline",
+        x: front.cx,
+        y: front.cy + front.h * 0.4,
+        maxW: front.w * 0.84,
+        fontSize: Math.max(9, Math.round(front.w * 0.072)),
+        fontLabel: "Inter",
+        fill: safeSubtitleFill,
+      });
+
+      // 5. Left & Right Side Panels: rotated -90 and +90 so they read upright when box is folded
+      if (leftSide && leftSide.w >= 24) {
+        await addBackingCard({
+          layerName: "Left Side Backdrop",
+          x: leftSide.cx,
+          y: leftSide.cy,
+          w: leftSide.w * 0.74,
+          h: leftSide.h * 0.82,
+          opacity: 0.78,
+        });
+        await addPanelText(plan?.sideText || plan?.brandName, {
+          layerName: "Left Side Text",
+          x: leftSide.cx,
+          y: leftSide.cy,
+          maxW: leftSide.h * 0.72,
+          fontSize: Math.max(9, Math.round(leftSide.w * 0.22)),
+          fontLabel: "Poppins",
+          fill: safeTitleFill,
+          fontWeight: "bold",
+          angle: -90,
+        });
+      }
+
+      if (rightSide && rightSide.w >= 24) {
+        await addBackingCard({
+          layerName: "Right Side Backdrop",
+          x: rightSide.cx,
+          y: rightSide.cy,
+          w: rightSide.w * 0.74,
+          h: rightSide.h * 0.82,
+          opacity: 0.78,
+        });
+        await addPanelText(plan?.sideText || plan?.brandName, {
+          layerName: "Right Side Text",
+          x: rightSide.cx,
+          y: rightSide.cy,
+          maxW: rightSide.h * 0.72,
+          fontSize: Math.max(9, Math.round(rightSide.w * 0.22)),
+          fontLabel: "Poppins",
+          fill: safeTitleFill,
+          fontWeight: "bold",
+          angle: 90,
+        });
+      }
+
+      // 6. Back Panel: readable story card + headline + body + badge
+      if (back && back.w >= 65) {
+        await addBackingCard({
+          layerName: "Back Backdrop",
+          x: back.cx,
+          y: back.cy,
+          w: back.w * 0.88,
+          h: back.h * 0.72,
+          opacity: 0.84,
+        });
+
+        await addPanelText(plan?.backHeadline, {
+          layerName: "Back: Headline",
+          x: back.cx,
+          y: back.cy - back.h * 0.18,
+          maxW: back.w * 0.8,
+          fontSize: Math.max(11, Math.round(back.w * 0.105)),
+          fontLabel: "Poppins",
+          fill: safeTitleFill,
+          fontWeight: "bold",
+        });
+
+        await addPanelText(plan?.backBody, {
+          layerName: "Back: Story",
+          x: back.cx,
+          y: back.cy + back.h * 0.04,
+          maxW: back.w * 0.8,
+          fontSize: Math.max(9, Math.round(back.w * 0.068)),
+          fontLabel: "Inter",
+          fill: safeSubtitleFill,
+        });
+
+        await addPanelText(plan?.badgeText, {
+          layerName: "Back: Badge",
+          x: back.cx,
+          y: back.cy + back.h * 0.25,
+          maxW: back.w * 0.78,
+          fontSize: Math.max(9, Math.round(back.w * 0.072)),
+          fontLabel: "Poppins",
+          fill: safeBrandFill,
+          fontWeight: "bold",
+        });
+      }
+
+      // 7. Top Tuck Flap: centered with padding, rotated 180 deg for lid folding
+      if (topFlap && topFlap.h >= 24) {
+        await addBackingCard({
+          layerName: "Top Flap Backdrop",
+          x: topFlap.cx,
+          y: topFlap.cy + topFlap.h * 0.08,
+          w: topFlap.w * 0.74,
+          h: topFlap.h * 0.52,
+          opacity: 0.84,
+        });
+        await addPanelText(plan?.flapText || plan?.brandName, {
+          layerName: "Top Flap Text",
+          x: topFlap.cx,
+          y: topFlap.cy + topFlap.h * 0.08,
+          maxW: topFlap.w * 0.66,
+          fontSize: Math.max(8, Math.round(topFlap.h * 0.21)),
+          fontLabel: "Poppins",
+          fill: safeTitleFill,
+          fontWeight: "bold",
+          angle: 180,
+        });
+      }
+    },
+    [createDieCutClipPath, onBoxBgChange]
+  );
 
   // Undo / Redo history stacks
   const historyRef = useRef([]);
@@ -258,9 +677,17 @@ const EditorCanvas = forwardRef(function EditorCanvas(
 
     async function loadShape() {
       try {
-        const result = selectedShape.svgText
-          ? await fabric.loadSVGFromString(selectedShape.svgText)
-          : await fabric.loadSVGFromURL(selectedShape.svgUrl);
+        let rawSvgText = selectedShape.svgText;
+        if (!rawSvgText && selectedShape.svgUrl) {
+          const resp = await fetch(selectedShape.svgUrl);
+          rawSvgText = await resp.text();
+        }
+        if (!rawSvgText) {
+          onError?.("Could not read this box shape. Please try another one.");
+          return;
+        }
+
+        const result = await fabric.loadSVGFromString(rawSvgText);
         if (cancelled || !fabricRef.current) return;
 
         const objects = (result.objects || []).filter(Boolean);
@@ -268,6 +695,21 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           onError?.("Could not read this box shape. Please try another one.");
           return;
         }
+
+        // Compute raw SVG bounding box before grouping so we can map panels & clip masks accurately
+        let minX = Infinity;
+        let minY = Infinity;
+        let maxX = -Infinity;
+        let maxY = -Infinity;
+        objects.forEach((o) => {
+          const br = o.getBoundingRect();
+          minX = Math.min(minX, br.left);
+          minY = Math.min(minY, br.top);
+          maxX = Math.max(maxX, br.left + br.width);
+          maxY = Math.max(maxY, br.top + br.height);
+        });
+        const svgCenterX = (minX + maxX) / 2;
+        const svgCenterY = (minY + maxY) / 2;
 
         // Normalize real Dielines API SVG strokes so cut/fold lines are crisp and match the legend
         objects.forEach((obj) => {
@@ -288,16 +730,16 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           });
         });
 
-        // Remove any previous die-cut shape before adding the new one
+        // Remove any previous die-cut shape & box background before adding the new one
         const oldDieCuts = canvas
           .getObjects()
-          .filter((obj) => obj.isDieCut === true);
+          .filter((obj) => obj.isDieCut === true || obj.isBoxBg === true);
         oldDieCuts.forEach((obj) => canvas.remove(obj));
 
         const group = fabric.util.groupSVGElements(objects, result.options);
 
         // Scale the shape to fit nicely inside 800x600 with padding
-        const padding = 60;
+        const padding = 50;
         const maxW = CANVAS_WIDTH - padding * 2;
         const maxH = CANVAS_HEIGHT - padding * 2;
         const scale = Math.min(
@@ -329,69 +771,129 @@ const EditorCanvas = forwardRef(function EditorCanvas(
 
         canvas.add(group);
 
-        // Create or update the box background rect sized to the die-cut area
         const boxW = group.getScaledWidth();
         const boxH = group.getScaledHeight();
-        let boxBg = canvas.getObjects().find((obj) => obj.isBoxBg === true);
-        if (!boxBg) {
-          boxBg = new fabric.Rect({
-            id: makeId(),
-            layerName: "Box background",
-            isBoxBg: true,
+
+        // Build exact silhouette mask from the cut lines
+        const panels = extractDieCutPanels(rawSvgText);
+        const unitScale = getSvgUnitScale(panels.viewBox.rawWidthAttr);
+        const maskSvg = buildDieCutMaskSvg(rawSvgText);
+        let maskGroup = null;
+
+        if (maskSvg) {
+          try {
+            const maskRes = await fabric.loadSVGFromString(maskSvg);
+            const maskObjs = (maskRes.objects || []).filter(Boolean);
+            if (maskObjs.length > 0) {
+              let mMinX = Infinity;
+              let mMinY = Infinity;
+              let mMaxX = -Infinity;
+              let mMaxY = -Infinity;
+              maskObjs.forEach((o) => {
+                const br = o.getBoundingRect();
+                mMinX = Math.min(mMinX, br.left);
+                mMinY = Math.min(mMinY, br.top);
+                mMaxX = Math.max(mMaxX, br.left + br.width);
+                mMaxY = Math.max(mMaxY, br.top + br.height);
+              });
+              const mCenterX = (mMinX + mMaxX) / 2;
+              const mCenterY = (mMinY + mMaxY) / 2;
+
+              maskGroup = fabric.util.groupSVGElements(maskObjs, maskRes.options);
+              // Match exact scaled bounds of the die-cut group (handles single-path pt->px ungrouped SVGs!)
+              const maskScaleX = boxW / (maskGroup.width || 1);
+              const maskScaleY = boxH / (maskGroup.height || 1);
+              maskGroup.set({
+                scaleX: maskScaleX,
+                scaleY: maskScaleY,
+                left: CANVAS_WIDTH / 2 + (mCenterX - svgCenterX) * scale,
+                top: CANVAS_HEIGHT / 2 + (mCenterY - svgCenterY) * scale,
+                originX: "center",
+                originY: "center",
+              });
+            }
+          } catch {
+            maskGroup = null;
+          }
+        }
+
+        if (!maskGroup) {
+          maskGroup = new fabric.Rect({
             left: group.left,
             top: group.top,
             originX: "center",
             originY: "center",
             width: boxW,
             height: boxH,
-            fill: boxBgColorRef.current || "#FFFFFF",
-            selectable: false,
-            evented: false,
-            lockMovementX: true,
-            lockMovementY: true,
-            lockRotation: true,
-            lockScalingX: true,
-            lockScalingY: true,
-            hasControls: false,
-            hasBorders: false,
-            locked: true,
-          });
-          canvas.add(boxBg);
-        } else {
-          boxBg.set({
-            left: group.left,
-            top: group.top,
-            width: boxW,
-            height: boxH,
-            scaleX: 1,
-            scaleY: 1,
           });
         }
 
-        // Re-fit and re-clip any existing AI artwork to match the new die-cut bounds
-        const existingArt = canvas
-          .getObjects()
-          .find((obj) => obj.isArtworkBg === true);
-        if (existingArt) {
-          const artScale = Math.max(
-            boxW / (existingArt.width || boxW),
-            boxH / (existingArt.height || boxH)
-          );
-          existingArt.set({
-            left: group.left,
-            top: group.top,
-            scaleX: artScale,
-            scaleY: artScale,
-            clipPath: new fabric.Rect({
+        maskTemplateRef.current = maskGroup;
+        dieCutMetaRef.current = {
+          scale,
+          unitScale,
+          svgCenterX,
+          svgCenterY,
+          boxW,
+          boxH,
+          centerX: group.left,
+          centerY: group.top,
+          panels,
+        };
+
+        // Create exact-shape box background filled with the chosen box color
+        const boxBg = await maskGroup.clone();
+        applyFillRecursive(boxBg, boxBgColorRef.current || "#FFFFFF");
+        boxBg.set({
+          id: makeId(),
+          layerName: "Box background",
+          isBoxBg: true,
+          selectable: false,
+          evented: false,
+          lockMovementX: true,
+          lockMovementY: true,
+          lockRotation: true,
+          lockScalingX: true,
+          lockScalingY: true,
+          hasControls: false,
+          hasBorders: false,
+          locked: true,
+          dirty: true,
+        });
+        canvas.add(boxBg);
+
+        // If user already generated an AI box design, re-layout it cleanly onto the new shape/size!
+        if (lastDesignPackRef.current) {
+          await renderFullAIDesign(canvas, lastDesignPackRef.current);
+        } else {
+          // Re-fit and re-clip any manually placed artwork or layers to match the new silhouette
+          const existingArt = canvas
+            .getObjects()
+            .find((obj) => obj.isArtworkBg === true);
+          if (existingArt) {
+            const artScale = Math.max(
+              boxW / (existingArt.width || boxW),
+              boxH / (existingArt.height || boxH)
+            );
+            existingArt.set({
               left: group.left,
               top: group.top,
-              originX: "center",
-              originY: "center",
-              width: boxW,
-              height: boxH,
-              absolutePositioned: true,
-            }),
-          });
+              scaleX: artScale,
+              scaleY: artScale,
+              clipPath: await createDieCutClipPath(),
+              dirty: true,
+            });
+          }
+
+          const allClipped = canvas
+            .getObjects()
+            .filter((obj) => !obj.isDieCut && !obj.isBoxBg);
+          for (const layerObj of allClipped) {
+            layerObj.set({
+              clipPath: await createDieCutClipPath(),
+              dirty: true,
+            });
+          }
         }
 
         keepDieCutOnTop(canvas);
@@ -423,6 +925,8 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     syncLayers,
     syncSelection,
     saveHistory,
+    createDieCutClipPath,
+    renderFullAIDesign,
   ]);
 
   // 3. Apply zoom level (+, -, Fit)
@@ -441,7 +945,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
 
   // 4. Expose simple editor actions to the parent workspace
   useImperativeHandle(ref, () => ({
-    addText() {
+    async addText() {
       const canvas = fabricRef.current;
       if (!canvas) return;
 
@@ -457,6 +961,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         fontSize: 32,
         fill: "#1B1B1B",
         fontWeight: "normal",
+        clipPath: await createDieCutClipPath(),
         locked: false,
       });
 
@@ -491,6 +996,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           top: CANVAS_HEIGHT / 2,
           originX: "center",
           originY: "center",
+          clipPath: await createDieCutClipPath(),
           locked: false,
         });
 
@@ -639,7 +1145,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       boxBgColorRef.current = color;
       const boxBg = canvas.getObjects().find((obj) => obj.isBoxBg === true);
       if (boxBg) {
-        boxBg.set("fill", color);
+        applyFillRecursive(boxBg, color);
       }
       canvas.renderAll();
       saveHistory(canvas);
@@ -658,7 +1164,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           .filter((obj) => obj.isArtworkBg === true);
         oldBg.forEach((obj) => canvas.remove(obj));
 
-        // Fit and clip to the die-cut box area
+        // Fit and clip to the exact die-cut silhouette
         const dieCut = canvas.getObjects().find((obj) => obj.isDieCut === true);
         const targetW = dieCut ? dieCut.getScaledWidth() : CANVAS_WIDTH;
         const targetH = dieCut ? dieCut.getScaledHeight() : CANVAS_HEIGHT;
@@ -679,15 +1185,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           top: centerY,
           originX: "center",
           originY: "center",
-          clipPath: new fabric.Rect({
-            left: centerX,
-            top: centerY,
-            originX: "center",
-            originY: "center",
-            width: targetW,
-            height: targetH,
-            absolutePositioned: true,
-          }),
+          clipPath: await createDieCutClipPath(),
           // Locked by default so users do not drag the background by mistake
           locked: true,
           selectable: false,
@@ -713,6 +1211,26 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       }
     },
 
+    async applyFullAIDesign(designPack) {
+      const canvas = fabricRef.current;
+      if (!canvas || !designPack) return;
+
+      try {
+        lastDesignPackRef.current = designPack;
+        await renderFullAIDesign(canvas, designPack);
+
+        keepDieCutOnTop(canvas);
+        canvas.renderAll();
+
+        syncLayers(canvas);
+        syncSelection(canvas);
+        saveHistory(canvas);
+      } catch (err) {
+        console.error("[EditorCanvas] Failed to apply AI design:", err);
+        onError?.("Could not place the generated design on the canvas.");
+      }
+    },
+
     async undo() {
       const canvas = fabricRef.current;
       if (!canvas || historyIndexRef.current <= 0) return;
@@ -725,7 +1243,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       isRestoringRef.current = false;
 
       const boxBg = canvas.getObjects().find((obj) => obj.isBoxBg === true);
-      const restoredColor = boxBg?.fill || "#FFFFFF";
+      const restoredColor = readFillRecursive(boxBg);
       boxBgColorRef.current = restoredColor;
       onBoxBgChange?.(restoredColor);
 
@@ -754,7 +1272,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       isRestoringRef.current = false;
 
       const boxBg = canvas.getObjects().find((obj) => obj.isBoxBg === true);
-      const restoredColor = boxBg?.fill || "#FFFFFF";
+      const restoredColor = readFillRecursive(boxBg);
       boxBgColorRef.current = restoredColor;
       onBoxBgChange?.(restoredColor);
 

@@ -18,7 +18,9 @@ export async function POST(request) {
 
     return NextResponse.json({
       imageUrl: result.imageUrl,
+      designPack: result.designPack,
       mode: result.mode,
+      provider: result.provider || result.mode,
     });
   } catch {
     return NextResponse.json(
