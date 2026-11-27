@@ -7,7 +7,7 @@
 4. **API Keys & Billing:**
    - Added `DIECUT_API_KEY` (Sandbox) and tested real Die-Cut API.
    - Tested Google Gemini image generation (`limit: 0` on free tier), Pollinations (`402`), and Hugging Face (`402`), and hit Google Cloud card verification error `OR_BACR2_31`.
-   - Added **OpenAI `gpt-image-1`** (`1536x1024`, `medium` quality) as primary real-mode AI artwork generator when `OPENAI_API_KEY` is set, with automatic fallback to **free Gemini SVG pattern generation** (`gemini-3.5-flash-lite` / `gemini-3.8-flash`) and 12 pre-made sample patterns in `public/samples/`.
+   - Added **OpenAI `gpt-image-1-mini`** (`1536x1024`, `medium` quality) as primary real-mode AI artwork generator when `OPENAI_API_KEY` is set (cost-optimized for frequent testing), with automatic fallback to **free Gemini SVG pattern generation** (`gemini-3.5-flash-lite` / `gemini-3.8-flash`) and 12 pre-made sample patterns in `public/samples/`.
    - Removed the 10/hour AI rate limit in `app/api/ai/route.js` while testing.
 5. **End-to-End Verification & GitHub:** Asked to test everything, maintain `SESSION_SUMMARY.md`, and push every change to `https://github.com/AbdullahBinRashid2i/packforge-ai`.
 
@@ -27,7 +27,7 @@
   - Added `flatDimensions` to the 3 built-in templates and preserved aspect ratio in PDF export.
   - Aligned the `Front Box` and `Angled Box` mockup overlays in `PreviewModal`.
 - **AI Artwork & Sample Catalog (`lib/aiService.js`, `app/api/ai/route.js`, `public/samples/`):**
-  - Added OpenAI `gpt-image-1` (`1536x1024`, `medium` quality, PNG base64) as the primary real-mode generator when `OPENAI_API_KEY` is set.
+  - Added OpenAI `gpt-image-1-mini` (`1536x1024`, `medium` quality, PNG base64) as the primary real-mode generator when `OPENAI_API_KEY` is set.
   - Added free Gemini SVG pattern generation (`gemini-3.5-flash-lite` / `gemini-3.8-flash`) with SVG sanitization (`extractSafeSvg`) as automatic fallback.
   - Added 9 new SVG patterns (`pattern-4.svg` to `pattern-12.svg`, 12 total) with keyword + style matching for mock mode.
   - Removed the 10/hour rate limit in `app/api/ai/route.js` for testing.
