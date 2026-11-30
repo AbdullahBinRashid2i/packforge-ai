@@ -78,6 +78,8 @@ export default function EditorWorkspace() {
   const [aiPreviewUrl, setAiPreviewUrl] = useState(null);
   const [aiDesignPack, setAiDesignPack] = useState(null);
   const [aiAttempt, setAiAttempt] = useState(0);
+  const [vectorPrompt, setVectorPrompt] = useState("");
+  const [vectorLoading, setVectorLoading] = useState(false);
 
   // Optional user-uploaded brand assets & lighting
   const [userLogoUrl, setUserLogoUrl] = useState(null);
@@ -93,6 +95,7 @@ export default function EditorWorkspace() {
   const [boxWidth, setBoxWidth] = useState("50");
   const [boxHeight, setBoxHeight] = useState("150");
   const [dieCutLoading, setDieCutLoading] = useState(false);
+  const [dielineId, setDielineId] = useState(null);
   const [flatDimensions, setFlatDimensions] = useState(
     BOX_SHAPES[0].flatDimensions
   );
@@ -317,6 +320,39 @@ export default function EditorWorkspace() {
     });
   };
 
+  const handleAddVectorElement = async () => {
+    const clean = vectorPrompt.trim();
+    if (!clean) {
+      setErrorMsg("Describe the vector element you want (e.g. gold ribbon seal).");
+      return;
+    }
+    setErrorMsg(null);
+    setVectorLoading(true);
+    try {
+      const res = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "vector",
+          prompt: clean,
+          style: aiStyle,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.svgText) {
+        setErrorMsg(data?.error || "Could not create that vector element.");
+        return;
+      }
+      await canvasRef.current?.addVectorSvg(data.svgText, `Vector: ${clean}`);
+      setVectorPrompt("");
+      setStatusMsg(`Added vector element (${data.provider})`);
+    } catch {
+      setErrorMsg("Could not create that vector element.");
+    } finally {
+      setVectorLoading(false);
+    }
+  };
+
   const handleRelightSelected = async () => {
     if (!userProductUrl && !selectedItem) return;
     const sourceUrl = userProductUrl;
@@ -408,6 +444,7 @@ export default function EditorWorkspace() {
         name: `Custom ${l}x${w}x${h} mm`,
         svgText: data.svgText,
       });
+      setDielineId(data.dielineId || null);
       setFlatDimensions(data.artworkDimensions || null);
       setStatusMsg(
         data.fromCache
@@ -522,6 +559,7 @@ export default function EditorWorkspace() {
                     key={shape.id}
                     type="button"
                     onClick={() => {
+                      setDielineId(null);
                       setFlatDimensions(shape.flatDimensions || null);
                       setSelectedShape(shape);
                     }}
@@ -810,6 +848,31 @@ export default function EditorWorkspace() {
                 </button>
               </div>
             )}
+
+            {/* Standalone AI Vector Element (SVG) generator */}
+            <div className="border-t border-primary/10 pt-3 space-y-2">
+              <div className="text-xs font-semibold text-primary">
+                + Add AI Vector Element (SVG)
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={vectorPrompt}
+                  onChange={(e) => setVectorPrompt(e.target.value)}
+                  placeholder="e.g. gold seal, milk splash, stars"
+                  maxLength={120}
+                  className="flex-1 min-w-0 rounded-[10px] border border-primary/20 bg-white px-2.5 py-1.5 text-xs text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary"
+                />
+                <button
+                  type="button"
+                  disabled={vectorLoading}
+                  onClick={handleAddVectorElement}
+                  className="px-3 py-1.5 rounded-[10px] bg-primary text-white text-xs font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer shrink-0"
+                >
+                  {vectorLoading ? "..." : "Add"}
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Manual tools only shown in Edit Mode so AI Designer stays clean */}
@@ -1021,6 +1084,31 @@ export default function EditorWorkspace() {
                 {flatDimensions.unit || "mm"}
               </div>
             )}
+
+            {/* Standalone AI Vector Element (SVG) generator */}
+            <div className="border-t border-primary/10 pt-3 space-y-2">
+              <div className="text-xs font-semibold text-primary">
+                + Add AI Vector Element (SVG)
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={vectorPrompt}
+                  onChange={(e) => setVectorPrompt(e.target.value)}
+                  placeholder="e.g. gold seal, milk splash, stars"
+                  maxLength={120}
+                  className="flex-1 min-w-0 rounded-[10px] border border-primary/20 bg-white px-2.5 py-1.5 text-xs text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary"
+                />
+                <button
+                  type="button"
+                  disabled={vectorLoading}
+                  onClick={handleAddVectorElement}
+                  className="px-3 py-1.5 rounded-[10px] bg-primary text-white text-xs font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer shrink-0"
+                >
+                  {vectorLoading ? "..." : "Add"}
+                </button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -1031,6 +1119,9 @@ export default function EditorWorkspace() {
             selectedItem={selectedItem}
             onUpdateProp={(prop, val) =>
               canvasRef.current?.updateSelectedProp(prop, val)
+            }
+            onApplyEffects={(effects) =>
+              canvasRef.current?.applyEffects(effects)
             }
             onApplyLighting={(lighting) =>
               canvasRef.current?.applyImageLighting(lighting)
@@ -1052,6 +1143,8 @@ export default function EditorWorkspace() {
         onClose={() => setPreviewOpen(false)}
         flatImageUrl={previewFlatUrl}
         boxImageUrl={previewBoxUrl}
+        dielineId={dielineId}
+        projectName={projectName || selectedShape?.name || "PackForge Box"}
       />
 
       <ExportModal

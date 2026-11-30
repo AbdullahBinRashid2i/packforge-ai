@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { generateArtwork } from "../../../lib/aiService";
+import { generateArtwork, generateVectorElement } from "../../../lib/aiService";
 
 export async function POST(request) {
   try {
     const body = await request.json();
     const {
+      action = "box",
       prompt,
       style,
       attempt,
@@ -13,6 +14,22 @@ export async function POST(request) {
       hasUserLogo = false,
       hasUserProduct = false,
     } = body || {};
+
+    if (action === "vector") {
+      const vecResult = await generateVectorElement({ prompt, style });
+      if (!vecResult.ok) {
+        return NextResponse.json(
+          { error: vecResult.error },
+          { status: vecResult.status || 400 }
+        );
+      }
+      return NextResponse.json({
+        svgText: vecResult.svgText,
+        imageUrl: vecResult.imageUrl,
+        mode: vecResult.mode,
+        provider: vecResult.provider,
+      });
+    }
 
     const result = await generateArtwork({
       prompt,

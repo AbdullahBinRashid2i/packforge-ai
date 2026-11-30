@@ -13,6 +13,7 @@ import {
   extractDieCutPanels,
   getSvgUnitScale,
 } from "../lib/dieCutMask";
+import { getFontPairing } from "../lib/fonts";
 
 const CANVAS_WIDTH = 800;
 const CANVAS_HEIGHT = 600;
@@ -27,6 +28,12 @@ const CUSTOM_PROPS = [
   "isAiLayer",
   "isHeroProduct",
   "fontLabel",
+  "stroke",
+  "strokeWidth",
+  "paintFirst",
+  "charSpacing",
+  "skewX",
+  "shadow",
   "lightingBrightness",
   "lightingContrast",
   "lightingSaturation",
@@ -85,34 +92,109 @@ function readFillRecursive(obj) {
   return typeof obj.fill === "string" ? obj.fill : "#FFFFFF";
 }
 
-function isDarkHex(hex) {
-  if (typeof hex !== "string") return false;
+function getLuminance(hex) {
+  if (typeof hex !== "string") return 0.5;
   const clean = hex.replace("#", "").trim();
-  if (clean.length !== 6) return false;
+  if (clean.length !== 6) return 0.5;
+  const rgb = [0, 2, 4].map((i) => {
+    const c = parseInt(clean.slice(i, i + 2), 16) / 255;
+    if (Number.isNaN(c)) return 0.5;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+
+function getContrastRatio(hex1, hex2) {
+  const l1 = getLuminance(hex1);
+  const l2 = getLuminance(hex2);
+  const bright = Math.max(l1, l2);
+  const dark = Math.min(l1, l2);
+  return (bright + 0.05) / (dark + 0.05);
+}
+
+function pickTextColor(bgHex, cream = "#FFFDF8", ink = "#1B1B1B") {
+  return getContrastRatio(cream, bgHex) >= getContrastRatio(ink, bgHex)
+    ? cream
+    : ink;
+}
+
+function ensureContrast(
+  fg,
+  bg,
+  minRatio = 4.5,
+  cream = "#FFFDF8",
+  ink = "#1B1B1B"
+) {
+  if (getContrastRatio(fg, bg) >= minRatio) return fg;
+  return pickTextColor(bg, cream, ink);
+}
+
+function hexToRgba(hex, alpha = 1) {
+  const clean = (hex || "#D9A93A").replace("#", "").trim();
+  if (clean.length !== 6) return `rgba(217, 169, 58, ${alpha})`;
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
-  if ([r, g, b].some(Number.isNaN)) return false;
-  return 0.299 * r + 0.587 * g + 0.114 * b < 140;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function lightenHex(hex, amount = 0.35) {
+  const clean = (hex || "#D9A93A").replace("#", "").trim();
+  if (clean.length !== 6) return "#FFF3B8";
+  const parts = [0, 2, 4].map((i) => {
+    const val = parseInt(clean.slice(i, i + 2), 16);
+    const next = Math.min(255, Math.round(val + (255 - val) * amount));
+    return next.toString(16).padStart(2, "0");
+  });
+  return `#${parts.join("")}`;
 }
 
 function makeId() {
   return `layer_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-// Resolve next/font CSS variable names so Fabric IText renders Poppins and Inter
+// Resolve next/font CSS variable names so Fabric renders all Google Fonts accurately
 function resolveFontFamily(label) {
   if (typeof window === "undefined") return label;
   const styles = getComputedStyle(document.documentElement);
-  if (label === "Poppins") {
-    const val = styles.getPropertyValue("--font-poppins").trim();
-    return val || "Poppins, sans-serif";
-  }
-  if (label === "Inter") {
-    const val = styles.getPropertyValue("--font-inter").trim();
-    return val || "Inter, sans-serif";
+  const varMap = {
+    Poppins: "--font-poppins",
+    Inter: "--font-inter",
+    "Playfair Display": "--font-playfair",
+    "Abril Fatface": "--font-abril",
+    "Great Vibes": "--font-great-vibes",
+    "Bebas Neue": "--font-bebas",
+  };
+  const cssVar = varMap[label];
+  if (cssVar) {
+    const val = styles.getPropertyValue(cssVar).trim();
+    if (val) return val;
   }
   return label;
+}
+
+async function loadCanvasFonts(pairing) {
+  if (typeof document === "undefined" || !document.fonts) return;
+  const labels = Array.from(
+    new Set([pairing.brand, pairing.title, pairing.body, "Poppins", "Inter"])
+  );
+  await Promise.all(
+    labels.map(async (label) => {
+      const fam = resolveFontFamily(label);
+      const firstFam = fam.split(",")[0].trim();
+      try {
+        await document.fonts.load(`48px ${firstFam}`);
+        await document.fonts.load(`700 24px ${firstFam}`);
+      } catch {
+        // Ignore font load errors for system fonts
+      }
+    })
+  );
+  try {
+    await document.fonts.ready;
+  } catch {
+    // Ignore
+  }
 }
 
 // Client-only Fabric.js canvas component (must be loaded with ssr: false)
@@ -168,13 +250,17 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     return clip;
   }, []);
 
-  // Swiss-Grid + Golden-Ratio (0.382 / 0.618) multi-layer packaging composer
+  // Stage 1 Packaging Composer: rich dominant color + center glow + gold wordmark + loose hero
   const renderFullAIDesign = useCallback(
     async (canvas, designPack, userAssets = null) => {
       if (!canvas || !designPack) return;
       const assets = userAssets || lastUserAssetsRef.current || {};
       const { backgroundUrl, heroUrl, logoUrl, plan } = designPack;
       const colors = plan?.colors || {};
+      const pairing = getFontPairing(plan?.fontPairing, plan?.style || "Modern");
+
+      // Wait for Google Fonts so Fabric renders the real display/script/serif fonts
+      await loadCanvasFonts(pairing);
 
       const activeHeroUrl = assets.productDataUrl || heroUrl;
       const activeLogoUrl = assets.logoDataUrl || logoUrl;
@@ -185,12 +271,19 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         .filter((obj) => obj.isArtworkBg === true || obj.isAiLayer === true);
       prevAi.forEach((obj) => canvas.remove(obj));
 
-      // 2. Update exact-shape Box background color
-      const bgHex = colors.bg || "#FAF9F5";
-      boxBgColorRef.current = bgHex;
+      // 2. Dominant palette colors
+      const dominant = colors.dominant || "#4A1942";
+      const dominantDark = colors.dominantDark || "#2A0C26";
+      const dominantLight = colors.dominantLight || "#7A2F6E";
+      const accent = colors.accent || "#D9A93A";
+      const accentDark = colors.accentDark || "#9A6B06";
+      const cream = colors.cream || "#FFF4DC";
+      const ink = colors.ink || "#1B1020";
+
+      boxBgColorRef.current = dominant;
       const boxBg = canvas.getObjects().find((obj) => obj.isBoxBg === true);
-      if (boxBg) applyFillRecursive(boxBg, bgHex);
-      onBoxBgChange?.(bgHex);
+      if (boxBg) applyFillRecursive(boxBg, dominant);
+      onBoxBgChange?.(dominant);
 
       const dieCut = canvas.getObjects().find((obj) => obj.isDieCut === true);
       const boxW = dieCut ? dieCut.getScaledWidth() : CANVAS_WIDTH;
@@ -198,7 +291,44 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       const boxCX = dieCut ? dieCut.left : CANVAS_WIDTH / 2;
       const boxCY = dieCut ? dieCut.top : CANVAS_HEIGHT / 2;
 
-      // 3. Full-bleed AI Background clipped strictly inside the die-cut outline
+      // Clipped Fabric Rect with radial gradient: dominantLight in center -> dominantDark at edges
+      const baseRadius = Math.max(boxW, boxH) * 0.56;
+      const bgGradRect = new fabric.Rect({
+        id: makeId(),
+        layerName: "Box Gradient Base",
+        isAiLayer: true,
+        left: boxCX,
+        top: boxCY,
+        originX: "center",
+        originY: "center",
+        width: boxW + 4,
+        height: boxH + 4,
+        fill: new fabric.Gradient({
+          type: "radial",
+          coords: {
+            r1: 0,
+            r2: baseRadius,
+            x1: (boxW + 4) / 2,
+            y1: (boxH + 4) / 2,
+            x2: (boxW + 4) / 2,
+            y2: (boxH + 4) / 2,
+          },
+          colorStops: [
+            { offset: 0, color: dominantLight },
+            { offset: 0.55, color: dominant },
+            { offset: 1, color: dominantDark },
+          ],
+        }),
+        clipPath: await createDieCutClipPath(),
+        locked: true,
+        selectable: false,
+        evented: false,
+        hasControls: false,
+        hasBorders: false,
+      });
+      canvas.add(bgGradRect);
+
+      // 3. Tone-on-tone AI Background texture at 0.5 opacity so radial glow shines through
       if (backgroundUrl) {
         const bgImg = await fabric.FabricImage.fromURL(backgroundUrl);
         const bgScale = Math.max(
@@ -214,6 +344,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           top: boxCY,
           originX: "center",
           originY: "center",
+          opacity: 0.5,
           clipPath: await createDieCutClipPath(),
           locked: true,
           selectable: false,
@@ -259,15 +390,6 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       const leftSide = mapPanel(meta?.panels?.leftSide);
       const rightSide = mapPanel(meta?.panels?.rightSide);
       const topFlap = mapPanel(meta?.panels?.topFlap);
-
-      // Contrast-guaranteed Swiss editorial palette
-      const bandBg = colors.bandBg || "#0B4635";
-      const bandIsDark = isDarkHex(bandBg);
-      const bandText = bandIsDark ? "#FAF9F5" : "#1B1B1B";
-      const surfaceFill = isDarkHex(bgHex) ? "#FAF9F5" : bgHex;
-      const titleFill = isDarkHex(colors.titleColor) ? colors.titleColor : "#0B4635";
-      const bodyFill = "#2A2A2A";
-      const accentHex = colors.accentBg || "#C8941A";
 
       const addVectorRect = async ({
         layerName,
@@ -326,8 +448,9 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         canvas.add(line);
       };
 
+      // Textbox helper: minimum font size 9, wraps cleanly or truncates with "..."
       const addPanelText = async (
-        text,
+        rawText,
         {
           layerName,
           x,
@@ -341,64 +464,76 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           originX = "center",
           textAlign = "center",
           charSpacing = 0,
+          lineHeight = 1.15,
+          maxLines = 2,
+          shadow = null,
+          stroke = null,
+          strokeWidth = 0,
         }
       ) => {
-        if (!text) return;
-        const tObj = new fabric.IText(text, {
+        if (!rawText) return null;
+        let textStr = String(rawText).trim();
+        let currentSize = Math.max(9, Math.round(fontSize));
+        const boxWidth = Math.max(40, maxW || 160);
+
+        const tObj = new fabric.Textbox(textStr, {
           id: makeId(),
           layerName,
           isAiLayer: true,
           left: x,
           top: y,
+          width: boxWidth,
           originX,
           originY: "center",
           fontFamily: resolveFontFamily(fontLabel),
           fontLabel,
-          fontSize,
+          fontSize: currentSize,
           fill,
           fontWeight,
           textAlign,
           charSpacing,
+          lineHeight,
           angle,
+          shadow,
+          stroke,
+          strokeWidth,
+          paintFirst: "stroke",
           clipPath: await createDieCutClipPath(),
           locked: false,
         });
-        if (maxW && tObj.width > maxW) {
-          const fitScale = maxW / tObj.width;
-          tObj.set("fontSize", Math.max(7, Math.floor(fontSize * fitScale)));
+
+        while (
+          (tObj.textLines.length > maxLines || tObj.width > boxWidth + 2) &&
+          currentSize > 9
+        ) {
+          currentSize -= 1;
+          tObj.set("fontSize", currentSize);
         }
+
+        if (tObj.textLines.length > maxLines && textStr.length > 10) {
+          let trimmed = textStr;
+          while (trimmed.length > 6 && tObj.textLines.length > maxLines) {
+            trimmed = trimmed.slice(0, -2).trim();
+            tObj.set("text", `${trimmed}...`);
+          }
+        }
+
         canvas.add(tObj);
+        return tObj;
       };
 
       // =========================================================================
-      // 4. FRONT PANEL — Golden Ratio Split (Top 38.2% Typography / Bottom 61.8% Hero & Band)
+      // 4. FRONT PANEL — Dominant color + Gold Foil Wordmark + Loose Tilted Hero
       // =========================================================================
       const frontTopY = front.cy - front.h / 2;
-      const headerH = front.h * 0.36;
       const footerH = front.h * 0.13;
+      const frontTextColor = ensureContrast(cream, dominant, 4.5, cream, ink);
 
-      // Flush top editorial zone + crisp accent hairline rule (no chunky floating box)
-      await addVectorRect({
-        layerName: "Front Header Zone",
-        x: front.cx,
-        y: frontTopY + headerH / 2,
-        w: front.w,
-        h: headerH,
-        fill: surfaceFill,
-        opacity: 0.92,
-      });
-      await addVectorRect({
-        layerName: "Front Accent Rule",
-        x: front.cx,
-        y: frontTopY + headerH,
-        w: front.w,
-        h: 2.5,
-        fill: accentHex,
-      });
-
-      if (activeLogoUrl) {
+      // Optional user-uploaded logo placed small near top as a tag
+      let brandTopOffset = 0.16;
+      if (assets.logoDataUrl && activeLogoUrl) {
         const logoImg = await fabric.FabricImage.fromURL(activeLogoUrl);
-        const maxLogoW = Math.min(front.w * 0.3, headerH * 0.42);
+        const maxLogoW = Math.min(front.w * 0.24, front.h * 0.11);
         const lScale = Math.min(
           maxLogoW / (logoImg.width || maxLogoW),
           maxLogoW / (logoImg.height || maxLogoW)
@@ -406,52 +541,159 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         logoImg.scale(lScale);
         logoImg.set({
           id: makeId(),
-          layerName: assets.logoDataUrl ? "User Brand Logo" : "AI Brand Logo",
+          layerName: "User Brand Logo",
           isAiLayer: true,
           left: front.cx,
-          top: frontTopY + headerH * 0.27,
+          top: frontTopY + front.h * 0.085,
           originX: "center",
           originY: "center",
           clipPath: await createDieCutClipPath(),
           locked: false,
         });
         canvas.add(logoImg);
+        brandTopOffset = 0.22;
       }
 
-      await addPanelText((plan?.brandName || "").toUpperCase(), {
-        layerName: `Brand: ${plan?.brandName}`,
+      // Brand Wordmark (Textbox, display/script font, 5-stop gold foil gradient + shadow)
+      const isMinimal = plan?.style === "Minimal";
+      const accentLighter = lightenHex(accent, 0.42);
+      const brandShadow = isMinimal
+        ? null
+        : new fabric.Shadow({
+            color: "rgba(0,0,0,0.45)",
+            blur: 6,
+            offsetX: 2,
+            offsetY: 3,
+          });
+
+      const brandObj = await addPanelText(plan?.brandName || "Craft Studio", {
+        layerName: `Brand: ${plan?.brandName || "Wordmark"}`,
         x: front.cx,
-        y: frontTopY + headerH * (activeLogoUrl ? 0.57 : 0.32),
-        maxW: front.w * 0.86,
-        fontSize: Math.max(9, Math.round(front.w * 0.085)),
-        fontLabel: "Poppins",
-        fill: accentHex === "#F2D07B" ? "#9A6B06" : accentHex,
-        fontWeight: "bold",
-        charSpacing: 120,
+        y: frontTopY + front.h * brandTopOffset,
+        maxW: front.w * 0.85,
+        fontSize: Math.max(18, Math.round(front.w * 0.2)),
+        fontLabel: pairing.brand,
+        fill: isMinimal ? ensureContrast(ink, dominant, 4.5, cream, ink) : accent,
+        fontWeight: pairing.brand === "Playfair Display" ? "bold" : "normal",
+        maxLines: 2,
+        lineHeight: 1.05,
+        shadow: brandShadow,
+        stroke: isMinimal ? null : accentDark,
+        strokeWidth: isMinimal ? 0 : 0.8,
       });
+
+      if (brandObj && !isMinimal) {
+        const bh = Math.max(24, brandObj.height || 40);
+        brandObj.set(
+          "fill",
+          new fabric.Gradient({
+            type: "linear",
+            coords: { x1: 0, y1: -bh / 2, x2: 0, y2: bh / 2 },
+            colorStops: [
+              { offset: 0, color: accentLighter },
+              { offset: 0.25, color: accent },
+              { offset: 0.5, color: accentDark },
+              { offset: 0.75, color: accent },
+              { offset: 1, color: accentLighter },
+            ],
+          })
+        );
+      }
+
+      // Product Name under Wordmark + thin accent lines on both sides
+      const brandBottomY = brandObj
+        ? brandObj.top + (brandObj.height || 24) / 2
+        : frontTopY + front.h * 0.24;
+      const titleY = Math.min(
+        frontTopY + front.h * 0.36,
+        brandBottomY + Math.max(14, front.h * 0.055)
+      );
 
       await addPanelText(plan?.productName, {
         layerName: `Title: ${plan?.productName}`,
         x: front.cx,
-        y: frontTopY + headerH * (activeLogoUrl ? 0.81 : 0.68),
-        maxW: front.w * 0.88,
-        fontSize: Math.max(13, Math.round(front.w * 0.14)),
-        fontLabel: "Poppins",
-        fill: titleFill,
+        y: titleY,
+        maxW: front.w * 0.72,
+        fontSize: Math.max(10, Math.round(front.w * 0.095)),
+        fontLabel: pairing.title,
+        fill: frontTextColor,
         fontWeight: "bold",
+        charSpacing: 60,
+        maxLines: 2,
       });
 
-      // Lower 61.8% Hero Zone: isolated product centerpiece
+      const lineSpan = front.w * 0.12;
+      await addVectorLine({
+        layerName: "Title Accent Left",
+        x1: front.cx - front.w * 0.44,
+        y1: titleY,
+        x2: front.cx - front.w * 0.44 + lineSpan,
+        y2: titleY,
+        stroke: accent,
+        strokeWidth: 1.5,
+      });
+      await addVectorLine({
+        layerName: "Title Accent Right",
+        x1: front.cx + front.w * 0.44 - lineSpan,
+        y1: titleY,
+        x2: front.cx + front.w * 0.44,
+        y2: titleY,
+        stroke: accent,
+        strokeWidth: 1.5,
+      });
+
+      // Hero Glow: radial gradient from accent (opacity 0.35) to transparent, ~1.3x hero size
+      const heroTargetW = front.w * 0.95;
+      const heroGlowRadius = (heroTargetW * 1.3) / 2;
+      const heroCenterY = frontTopY + front.h * 0.58;
+      const heroGlow = new fabric.Circle({
+        id: makeId(),
+        layerName: "Hero Glow",
+        isAiLayer: true,
+        left: front.cx,
+        top: heroCenterY,
+        originX: "center",
+        originY: "center",
+        radius: heroGlowRadius,
+        fill: new fabric.Gradient({
+          type: "radial",
+          coords: {
+            r1: 0,
+            r2: heroGlowRadius,
+            x1: heroGlowRadius,
+            y1: heroGlowRadius,
+            x2: heroGlowRadius,
+            y2: heroGlowRadius,
+          },
+          colorStops: [
+            { offset: 0, color: hexToRgba(accent, 0.35) },
+            { offset: 0.65, color: hexToRgba(accent, 0.12) },
+            { offset: 1, color: hexToRgba(accent, 0) },
+          ],
+        }),
+        clipPath: await createDieCutClipPath(),
+        locked: false,
+      });
+      canvas.add(heroGlow);
+
+      // Loose tilted Hero Product (~95% front width, y=58%, -6 deg, clipped to front fold lines)
       if (activeHeroUrl) {
         const heroImg = await fabric.FabricImage.fromURL(activeHeroUrl);
-        const heroZoneH = front.h - headerH - footerH;
-        const maxHeroW = front.w * 0.82;
-        const maxHeroH = heroZoneH * 0.82;
+        const maxHeroH = front.h * 0.56;
         const hScale = Math.min(
-          maxHeroW / (heroImg.width || maxHeroW),
+          heroTargetW / (heroImg.width || heroTargetW),
           maxHeroH / (heroImg.height || maxHeroH)
         );
         heroImg.scale(hScale);
+        const heroClip = new fabric.Rect({
+          left: front.cx,
+          top: boxCY,
+          width: front.w + 4,
+          height: boxH + 4,
+          originX: "center",
+          originY: "center",
+          absolutePositioned: true,
+        });
         heroImg.set({
           id: makeId(),
           layerName: assets.productDataUrl
@@ -460,10 +702,17 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           isAiLayer: true,
           isHeroProduct: true,
           left: front.cx,
-          top: frontTopY + headerH + heroZoneH * 0.5,
+          top: heroCenterY,
           originX: "center",
           originY: "center",
-          clipPath: await createDieCutClipPath(),
+          angle: -6,
+          shadow: new fabric.Shadow({
+            color: "rgba(0, 0, 0, 0.5)",
+            blur: 28,
+            offsetX: 0,
+            offsetY: 14,
+          }),
+          clipPath: heroClip,
           locked: false,
         });
         if (assets.lighting) {
@@ -472,40 +721,46 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         canvas.add(heroImg);
       }
 
-      // Flush bottom Swiss color-blocked band (Tagline + Net Weight)
+      // Front Footer Band (dominantDark + contrast-checked Tagline & Net Weight)
       const footerY = front.cy + front.h / 2 - footerH / 2;
+      const footerTagColor = ensureContrast(cream, dominantDark, 4.5, cream, ink);
+      const footerNetColor = ensureContrast(accent, dominantDark, 4.5, cream, ink);
+
       await addVectorRect({
         layerName: "Front Footer Band",
         x: front.cx,
         y: footerY,
         w: front.w,
         h: footerH,
-        fill: bandBg,
+        fill: dominantDark,
       });
       await addPanelText(plan?.tagline, {
         layerName: "Front: Tagline",
         x: front.cx,
-        y: footerY - footerH * 0.16,
+        y: footerY - footerH * 0.17,
         maxW: front.w * 0.88,
-        fontSize: Math.max(8, Math.round(front.w * 0.068)),
-        fontLabel: "Inter",
-        fill: bandText,
+        fontSize: Math.max(9, Math.round(front.w * 0.068)),
+        fontLabel: pairing.body,
+        fill: footerTagColor,
+        maxLines: 1,
       });
       await addPanelText((plan?.netWeight || "NET WT 250g").toUpperCase(), {
         layerName: "Front: Net Weight",
         x: front.cx,
         y: footerY + footerH * 0.24,
-        maxW: front.w * 0.8,
-        fontSize: Math.max(7, Math.round(front.w * 0.056)),
+        maxW: front.w * 0.82,
+        fontSize: Math.max(9, Math.round(front.w * 0.058)),
         fontLabel: "Poppins",
-        fill: accentHex,
+        fill: footerNetColor,
         fontWeight: "bold",
         charSpacing: 80,
+        maxLines: 1,
       });
 
       // =========================================================================
-      // 5. LEFT & RIGHT SIDE PANELS — Flush Swiss editorial strip (-90 / +90 deg)
+      // 5. LEFT & RIGHT SIDE PANELS — dominantDark + accent text & stripe
       // =========================================================================
+      const sideTextColor = ensureContrast(accent, dominantDark, 4.5, cream, ink);
       const renderSidePanel = async (side, dir, label) => {
         if (!side || side.w < 22) return;
         await addVectorRect({
@@ -514,8 +769,8 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           y: side.cy,
           w: side.w,
           h: side.h,
-          fill: bandBg,
-          opacity: 0.94,
+          fill: dominantDark,
+          opacity: 0.96,
         });
         await addVectorRect({
           layerName: `${label} Accent Stripe`,
@@ -523,19 +778,20 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           y: side.cy,
           w: 2,
           h: side.h * 0.86,
-          fill: accentHex,
+          fill: accent,
         });
         await addPanelText((plan?.sideText || plan?.brandName || "").toUpperCase(), {
           layerName: `${label} Text`,
           x: side.cx,
           y: side.cy,
           maxW: side.h * 0.8,
-          fontSize: Math.max(8, Math.round(side.w * 0.2)),
-          fontLabel: "Poppins",
-          fill: bandText,
+          fontSize: Math.max(9, Math.round(side.w * 0.22)),
+          fontLabel: pairing.title,
+          fill: sideTextColor,
           fontWeight: "bold",
           angle: dir * 90,
           charSpacing: 60,
+          maxLines: 1,
         });
       };
 
@@ -543,65 +799,87 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       await renderSidePanel(rightSide, 1, "Right Side");
 
       // =========================================================================
-      // 6. BACK PANEL — Swiss Grid Editorial + Real Vector Nutrition / Specs Table + Barcode
+      // 6. BACK PANEL — Cream Rounded Info Card + Dynamic Table Below Measured Body
       // =========================================================================
       if (back && back.w >= 65) {
         const backTop = back.cy - back.h / 2;
-        const padX = back.w * 0.08;
-        const innerW = back.w - padX * 2;
+        const cardW = back.w * 0.88;
+        const cardH = back.h * 0.86;
+        const cardTop = backTop + back.h * 0.07;
+        const padX = cardW * 0.08;
+        const innerW = cardW - padX * 2;
         const leftEdge = back.cx - innerW / 2;
         const rightEdge = back.cx + innerW / 2;
 
-        // Clean flush Swiss panel sheet
+        const cardInk = ensureContrast(ink, cream, 4.5, cream, ink);
+        const cardTitleColor = ensureContrast(dominantDark, cream, 4.5, cream, ink);
+
+        // Cream rounded info card (NOT covering the whole panel)
         await addVectorRect({
-          layerName: "Back Panel Sheet",
+          layerName: "Back Info Card",
           x: back.cx,
-          y: back.cy,
-          w: back.w,
-          h: back.h,
-          fill: surfaceFill,
+          y: cardTop + cardH / 2,
+          w: cardW,
+          h: cardH,
+          fill: cream,
           opacity: 0.95,
-        });
-        await addVectorRect({
-          layerName: "Back Top Accent",
-          x: back.cx,
-          y: backTop + 2,
-          w: back.w,
-          h: 4,
-          fill: bandBg,
+          rx: 6,
         });
 
-        await addPanelText(plan?.backHeadline || "Crafted With Care", {
-          layerName: "Back: Headline",
-          x: leftEdge,
-          y: backTop + back.h * 0.1,
-          maxW: innerW,
-          fontSize: Math.max(10, Math.round(back.w * 0.095)),
-          fontLabel: "Poppins",
-          fill: titleFill,
-          fontWeight: "bold",
-          originX: "left",
-          textAlign: "left",
-        });
+        const headlineObj = await addPanelText(
+          plan?.backHeadline || "Crafted With Care",
+          {
+            layerName: "Back: Headline",
+            x: back.cx,
+            y: cardTop + cardH * 0.09,
+            maxW: innerW,
+            fontSize: Math.max(10, Math.round(back.w * 0.09)),
+            fontLabel: pairing.title,
+            fill: cardTitleColor,
+            fontWeight: "bold",
+            maxLines: 1,
+          }
+        );
 
-        await addPanelText(plan?.backBody, {
+        const headlineBottom = headlineObj
+          ? headlineObj.top + (headlineObj.height || 14) / 2
+          : cardTop + cardH * 0.15;
+
+        const bodyStartY = headlineBottom + 10;
+        const bodyObj = await addPanelText(plan?.backBody, {
           layerName: "Back: Story",
-          x: leftEdge,
-          y: backTop + back.h * 0.21,
+          x: back.cx,
+          y: bodyStartY,
           maxW: innerW,
-          fontSize: Math.max(7.5, Math.round(back.w * 0.058)),
-          fontLabel: "Inter",
-          fill: bodyFill,
-          originX: "left",
-          textAlign: "left",
+          fontSize: Math.max(9, Math.round(back.w * 0.056)),
+          fontLabel: pairing.body,
+          fill: cardInk,
+          lineHeight: 1.25,
+          maxLines: 3,
         });
 
-        // Vector Nutrition / Specifications Table (pure Rect + Line + IText = infinite-zoom sharp!)
+        // Position bodyObj so its top sits cleanly below headlineBottom, then measure real bottom
+        let measuredBodyBottom = bodyStartY + 18;
+        if (bodyObj) {
+          const bh = bodyObj.height || 24;
+          bodyObj.set("top", bodyStartY + bh / 2);
+          bodyObj.setCoords();
+          measuredBodyBottom = bodyStartY + bh;
+        }
+
+        // Vector Nutrition / Specifications Table placed below REAL measured bottom of backBody
         const rows = Array.isArray(plan?.tableRows) ? plan.tableRows.slice(0, 4) : [];
-        const tableTop = backTop + back.h * 0.33;
-        const tableH = back.h * 0.43;
-        const headerRowH = tableH * 0.22;
+        const cardBottom = cardTop + cardH;
+        const backFootY = cardBottom - cardH * 0.09;
+        const tableTop = Math.min(measuredBodyBottom + 10, backFootY - 68);
+        const maxAvailTableH = Math.max(54, backFootY - cardH * 0.08 - tableTop);
+        const tableH = Math.min(cardH * 0.44, maxAvailTableH);
+        const headerRowH = tableH * 0.24;
         const rowH = (tableH - headerRowH) / Math.max(rows.length, 1);
+
+        const tableHeaderText = ensureContrast(cream, dominantDark, 4.5, cream, ink);
+        const tableRowText = ensureContrast(ink, "#FFFFFF", 4.5, cream, ink);
+        const tableValColor = ensureContrast(dominantDark, "#FFFFFF", 4.5, cream, ink);
 
         await addVectorRect({
           layerName: "Back Table Frame",
@@ -610,7 +888,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           w: innerW,
           h: tableH,
           fill: "#FFFFFF",
-          stroke: titleFill,
+          stroke: dominantDark,
           strokeWidth: 1,
         });
         await addVectorRect({
@@ -619,20 +897,21 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           y: tableTop + headerRowH / 2,
           w: innerW,
           h: headerRowH,
-          fill: bandBg,
+          fill: dominantDark,
         });
         await addPanelText((plan?.tableTitle || "SPECIFICATIONS").toUpperCase(), {
           layerName: "Back Table Title",
           x: leftEdge + 5,
           y: tableTop + headerRowH / 2,
           maxW: innerW - 10,
-          fontSize: Math.max(7, Math.round(back.w * 0.062)),
+          fontSize: Math.max(9, Math.round(back.w * 0.06)),
           fontLabel: "Poppins",
-          fill: bandText,
+          fill: tableHeaderText,
           fontWeight: "bold",
           originX: "left",
           textAlign: "left",
-          charSpacing: 60,
+          charSpacing: 50,
+          maxLines: 1,
         });
 
         for (let rIdx = 0; rIdx < rows.length; rIdx++) {
@@ -663,36 +942,38 @@ const EditorCanvas = forwardRef(function EditorCanvas(
             layerName: `Table Label: ${label}`,
             x: leftEdge + 5,
             y: rowY,
-            maxW: innerW * 0.48,
-            fontSize: Math.max(6.5, Math.round(back.w * 0.052)),
-            fontLabel: "Inter",
-            fill: bodyFill,
+            maxW: innerW * 0.46,
+            fontSize: Math.max(9, Math.round(back.w * 0.048)),
+            fontLabel: pairing.body,
+            fill: tableRowText,
             originX: "left",
             textAlign: "left",
+            maxLines: 1,
           });
           await addPanelText(val, {
             layerName: `Table Value: ${val}`,
             x: rightEdge - 5,
             y: rowY,
             maxW: innerW * 0.44,
-            fontSize: Math.max(6.5, Math.round(back.w * 0.052)),
+            fontSize: Math.max(9, Math.round(back.w * 0.048)),
             fontLabel: "Poppins",
-            fill: titleFill,
+            fill: tableValColor,
             fontWeight: "bold",
             originX: "right",
             textAlign: "right",
+            maxLines: 1,
           });
         }
 
-        // Bottom Back Footer: Quality Badge + Vector Barcode
-        const backFootY = backTop + back.h * 0.87;
+        // Bottom Back Footer inside card: Quality Badge + Vector Barcode
+        const badgeTextColor = ensureContrast(ink, accent, 4.5, cream, ink);
         await addVectorRect({
           layerName: "Back Badge Pill",
           x: leftEdge + innerW * 0.28,
           y: backFootY,
           w: innerW * 0.52,
-          h: back.h * 0.08,
-          fill: accentHex,
+          h: cardH * 0.085,
+          fill: accent,
           rx: 4,
         });
         await addPanelText((plan?.badgeText || "QUALITY").toUpperCase(), {
@@ -700,10 +981,11 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           x: leftEdge + innerW * 0.28,
           y: backFootY,
           maxW: innerW * 0.46,
-          fontSize: Math.max(7, Math.round(back.w * 0.054)),
+          fontSize: Math.max(9, Math.round(back.w * 0.05)),
           fontLabel: "Poppins",
-          fill: isDarkHex(accentHex) ? "#FFFFFF" : "#1B1B1B",
+          fill: badgeTextColor,
           fontWeight: "bold",
+          maxLines: 1,
         });
 
         // Vector barcode bars on bottom-right
@@ -717,23 +999,24 @@ const EditorCanvas = forwardRef(function EditorCanvas(
             x: barStartX + barStep * bIdx + barStep / 2,
             y: backFootY,
             w: Math.max(1, barPattern[bIdx] * (barStep * 0.32)),
-            h: back.h * 0.08,
+            h: cardH * 0.085,
             fill: "#1B1B1B",
           });
         }
       }
 
       // =========================================================================
-      // 7. TOP TUCK FLAP — Flush lid band + centered inverted (180 deg) text
+      // 7. TOP TUCK FLAP — dominantDark band + centered inverted (180 deg) text
       // =========================================================================
       if (topFlap && topFlap.h >= 24) {
+        const flapTextColor = ensureContrast(cream, dominantDark, 4.5, cream, ink);
         await addVectorRect({
           layerName: "Top Flap Band",
           x: topFlap.cx,
           y: topFlap.cy,
           w: topFlap.w * 0.92,
           h: topFlap.h * 0.72,
-          fill: bandBg,
+          fill: dominantDark,
           rx: 4,
         });
         await addPanelText((plan?.flapText || plan?.brandName || "OPEN HERE").toUpperCase(), {
@@ -741,14 +1024,17 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           x: topFlap.cx,
           y: topFlap.cy,
           maxW: topFlap.w * 0.78,
-          fontSize: Math.max(7.5, Math.round(topFlap.h * 0.22)),
+          fontSize: Math.max(9, Math.round(topFlap.h * 0.22)),
           fontLabel: "Poppins",
-          fill: bandText,
+          fill: flapTextColor,
           fontWeight: "bold",
           angle: 180,
           charSpacing: 80,
+          maxLines: 1,
         });
       }
+
+      canvas.requestRenderAll();
     },
     [createDieCutClipPath, onBoxBgChange]
   );
@@ -810,6 +1096,15 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         opacity: active.opacity ?? 1,
         locked: Boolean(active.locked),
         isHeroProduct: Boolean(active.isHeroProduct),
+        shadowEnabled: Boolean(active.shadow),
+        shadowColor: active.shadow?.color || "#000000",
+        shadowBlur: active.shadow?.blur ?? 12,
+        shadowOffsetY: active.shadow?.offsetY ?? 4,
+        stroke: typeof active.stroke === "string" ? active.stroke : "#FFFFFF",
+        strokeWidth: active.strokeWidth ?? 0,
+        charSpacing: active.charSpacing ?? 0,
+        skewX: active.skewX ?? 0,
+        hasGradient: typeof active.fill !== "string",
         brightness: active.lightingBrightness ?? 0,
         contrast: active.lightingContrast ?? 0,
         saturation: active.lightingSaturation ?? 0,
@@ -1605,6 +1900,115 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       saveHistory(canvas);
     },
 
+    // Photoshop-style effects (Shadow, Glow, Stroke, Gradient, Spacing, Skew) for any selected object
+    applyEffects(effects = {}) {
+      const canvas = fabricRef.current;
+      if (!canvas) return;
+      const active = canvas.getActiveObject();
+      if (!active || active.isDieCut || active.locked) return;
+
+      if ("shadowEnabled" in effects) {
+        if (effects.shadowEnabled) {
+          active.set(
+            "shadow",
+            new fabric.Shadow({
+              color: effects.shadowColor || "rgba(0,0,0,0.35)",
+              blur: Number(effects.shadowBlur ?? 12),
+              offsetX: 0,
+              offsetY: Number(effects.shadowOffsetY ?? 4),
+            })
+          );
+        } else {
+          active.set("shadow", null);
+        }
+      }
+
+      if ("strokeWidth" in effects) {
+        const sw = Number(effects.strokeWidth || 0);
+        active.set({
+          stroke: sw > 0 ? effects.stroke || "#FFFFFF" : null,
+          strokeWidth: sw,
+          paintFirst: "stroke",
+        });
+      }
+
+      if ("charSpacing" in effects) {
+        active.set("charSpacing", Number(effects.charSpacing || 0));
+      }
+
+      if ("skewX" in effects) {
+        active.set("skewX", Number(effects.skewX || 0));
+      }
+
+      if ("gradientEnabled" in effects) {
+        if (effects.gradientEnabled) {
+          const w = active.width || 200;
+          active.set(
+            "fill",
+            new fabric.Gradient({
+              type: "linear",
+              coords: { x1: 0, y1: 0, x2: w, y2: 0 },
+              colorStops: [
+                { offset: 0, color: effects.gradStart || "#0B4635" },
+                { offset: 1, color: effects.gradEnd || "#C8941A" },
+              ],
+            })
+          );
+        } else {
+          active.set("fill", effects.solidFill || "#1B1B1B");
+        }
+      }
+
+      active.setCoords();
+      canvas.renderAll();
+      syncSelection(canvas);
+      saveHistory(canvas);
+    },
+
+    // Add a standalone editable Vector SVG element onto the canvas
+    async addVectorSvg(svgText, label = "AI Vector") {
+      const canvas = fabricRef.current;
+      if (!canvas || !svgText) return;
+
+      try {
+        const result = await fabric.loadSVGFromString(svgText);
+        const objects = (result.objects || []).filter(Boolean);
+        if (objects.length === 0) {
+          onError?.("Could not read that vector element.");
+          return;
+        }
+
+        const group = fabric.util.groupSVGElements(objects, result.options);
+        const maxSize = 140;
+        const scale = Math.min(
+          maxSize / (group.width || maxSize),
+          maxSize / (group.height || maxSize),
+          1.5
+        );
+        group.scale(scale);
+        group.set({
+          id: makeId(),
+          layerName: label.slice(0, 22),
+          isAiLayer: true,
+          left: CANVAS_WIDTH / 2,
+          top: CANVAS_HEIGHT / 2,
+          originX: "center",
+          originY: "center",
+          locked: false,
+        });
+
+        canvas.add(group);
+        keepDieCutOnTop(canvas);
+        canvas.setActiveObject(group);
+        canvas.renderAll();
+        syncLayers(canvas);
+        syncSelection(canvas);
+        saveHistory(canvas);
+      } catch {
+        onError?.("Could not place that vector element on the canvas.");
+      }
+    },
+
     async replaceSelectedImage(newDataUrl) {
       const canvas = fabricRef.current;
       if (!canvas || !newDataUrl) return;
@@ -1774,10 +2178,14 @@ const EditorCanvas = forwardRef(function EditorCanvas(
 
       if (forPdf && svgText) {
         // Map Next.js hashed font-family strings to crisp built-in PDF vector fonts for svg2pdf.js
+        const mapPdfFont = (rawFont) => {
+          if (/georgia|times/i.test(rawFont)) return "Times";
+          if (/courier/i.test(rawFont)) return "Courier";
+          return "Helvetica";
+        };
         svgText = svgText
-          .replace(/font-family="[^"]*Georgia[^"]*"/gi, 'font-family="Times"')
-          .replace(/font-family="[^"]*Courier[^"]*"/gi, 'font-family="Courier"')
-          .replace(/font-family="[^"]*"/gi, 'font-family="Helvetica"');
+          .replace(/font-family="([^"]*)"/gi, (_, f) => `font-family="${mapPdfFont(f)}"`)
+          .replace(/font-family:\s*([^;"']+)/gi, (_, f) => `font-family: ${mapPdfFont(f)}`);
       }
 
       return svgText;

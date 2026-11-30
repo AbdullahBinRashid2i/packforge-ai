@@ -1,6 +1,15 @@
 "use client";
 
-const FONT_OPTIONS = ["Inter", "Poppins", "Georgia", "Courier New"];
+const FONT_OPTIONS = [
+  "Inter",
+  "Poppins",
+  "Playfair Display",
+  "Abril Fatface",
+  "Great Vibes",
+  "Bebas Neue",
+  "Georgia",
+  "Courier New",
+];
 
 const LIGHTING_PRESETS = [
   { name: "Original", brightness: 0, contrast: 0, saturation: 0, hue: 0 },
@@ -15,6 +24,7 @@ export default function LayersPanel({
   layers,
   selectedItem,
   onUpdateProp,
+  onApplyEffects,
   onApplyLighting,
   onRelightImage,
   relighting,
@@ -121,6 +131,162 @@ export default function LayersPanel({
               >
                 Bold
               </button>
+            </div>
+
+            {/* Photoshop-style Text Effects: Shadow/Glow, Stroke, Gradient, Spacing, Skew */}
+            <div className="border-t border-primary/10 pt-3 space-y-2.5">
+              <div className="text-[11px] font-semibold text-primary">
+                Effects (Shadow, Stroke, Gradient)
+              </div>
+
+              {/* Shadow / Glow */}
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onApplyEffects?.({
+                      shadowEnabled: !selectedItem.shadowEnabled,
+                      shadowColor: selectedItem.shadowColor || "rgba(0,0,0,0.35)",
+                      shadowBlur: selectedItem.shadowBlur ?? 12,
+                      shadowOffsetY: selectedItem.shadowOffsetY ?? 4,
+                    })
+                  }
+                  className={`px-2.5 py-1 rounded-[10px] text-[11px] font-semibold border cursor-pointer ${
+                    selectedItem.shadowEnabled
+                      ? "bg-primary text-white border-primary"
+                      : "bg-bg text-ink border-primary/15 hover:border-primary"
+                  }`}
+                >
+                  {selectedItem.shadowEnabled ? "Shadow / Glow: ON" : "+ Shadow / Glow"}
+                </button>
+                {selectedItem.shadowEnabled && (
+                  <input
+                    type="color"
+                    value={
+                      selectedItem.shadowColor?.startsWith("#")
+                        ? selectedItem.shadowColor
+                        : "#000000"
+                    }
+                    onChange={(e) =>
+                      onApplyEffects?.({
+                        shadowEnabled: true,
+                        shadowColor: e.target.value,
+                        shadowBlur: selectedItem.shadowBlur ?? 12,
+                        shadowOffsetY: selectedItem.shadowOffsetY ?? 4,
+                      })
+                    }
+                    className="w-7 h-7 rounded border border-primary/20 cursor-pointer"
+                    title="Shadow / Glow color"
+                  />
+                )}
+              </div>
+
+              {selectedItem.shadowEnabled && (
+                <label className="block text-[11px] text-ink/75">
+                  Glow / Blur ({selectedItem.shadowBlur ?? 12}px)
+                  <input
+                    type="range"
+                    min="0"
+                    max="35"
+                    value={selectedItem.shadowBlur ?? 12}
+                    onChange={(e) =>
+                      onApplyEffects?.({
+                        shadowEnabled: true,
+                        shadowColor: selectedItem.shadowColor || "#000000",
+                        shadowBlur: Number(e.target.value),
+                        shadowOffsetY: selectedItem.shadowOffsetY ?? 4,
+                      })
+                    }
+                    className="w-full accent-primary cursor-pointer"
+                  />
+                </label>
+              )}
+
+              {/* Text Outline / Stroke */}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-ink/75">
+                  Outline ({selectedItem.strokeWidth ?? 0}px)
+                </span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="color"
+                    value={selectedItem.stroke || "#FFFFFF"}
+                    onChange={(e) =>
+                      onApplyEffects?.({
+                        stroke: e.target.value,
+                        strokeWidth: Math.max(1, selectedItem.strokeWidth || 2),
+                      })
+                    }
+                    className="w-7 h-7 rounded border border-primary/20 cursor-pointer"
+                    title="Outline color"
+                  />
+                  <input
+                    type="range"
+                    min="0"
+                    max="8"
+                    step="0.5"
+                    value={selectedItem.strokeWidth ?? 0}
+                    onChange={(e) =>
+                      onApplyEffects?.({
+                        stroke: selectedItem.stroke || "#FFFFFF",
+                        strokeWidth: Number(e.target.value),
+                      })
+                    }
+                    className="w-20 accent-primary cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* Gradient Fill */}
+              <button
+                type="button"
+                onClick={() =>
+                  onApplyEffects?.({
+                    gradientEnabled: !selectedItem.hasGradient,
+                    gradStart: "#0B4635",
+                    gradEnd: "#C8941A",
+                    solidFill: selectedItem.fill || "#1B1B1B",
+                  })
+                }
+                className={`w-full py-1.5 rounded-[10px] text-[11px] font-semibold border cursor-pointer ${
+                  selectedItem.hasGradient
+                    ? "bg-accent text-white border-accent"
+                    : "bg-bg text-ink border-primary/15 hover:border-primary"
+                }`}
+              >
+                {selectedItem.hasGradient ? "Gradient Fill: ON" : "Apply Gold-Green Gradient"}
+              </button>
+
+              {/* Letter Spacing & Slant */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="text-[10px] text-ink/75">
+                  Spacing
+                  <input
+                    type="range"
+                    min="-50"
+                    max="400"
+                    step="10"
+                    value={selectedItem.charSpacing ?? 0}
+                    onChange={(e) =>
+                      onApplyEffects?.({ charSpacing: Number(e.target.value) })
+                    }
+                    className="w-full accent-primary cursor-pointer"
+                  />
+                </label>
+                <label className="text-[10px] text-ink/75">
+                  Slant ({selectedItem.skewX ?? 0}°)
+                  <input
+                    type="range"
+                    min="-25"
+                    max="25"
+                    value={selectedItem.skewX ?? 0}
+                    onChange={(e) =>
+                      onApplyEffects?.({ skewX: Number(e.target.value) })
+                    }
+                    className="w-full accent-primary cursor-pointer"
+                  />
+                </label>
+              </div>
             </div>
 
             <button
