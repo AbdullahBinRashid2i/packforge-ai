@@ -44,7 +44,8 @@
   - Enabled `USE_MOCK_DIECUT=false` (real Die-Cut API) and `USE_MOCK_AI=false` (real AI mode).
   - Pushed repository to `https://github.com/AbdullahBinRashid2i/packforge-ai` (`main`), keeping `.env.local` and `.cache/` ignored.
 
-- **Stage 1C Color Control (`lib/palettes.js`, `lib/aiService.js`, `app/api/ai/route.js`, `components/EditorCanvas.js`, `components/EditorWorkspace.js`, `components/CreateWizard.js`):**
+- **Stage 1C Color Control & Image Model Fix (`lib/palettes.js`, `lib/aiService.js`, `app/api/ai/route.js`, `components/EditorCanvas.js`, `components/EditorWorkspace.js`, `components/CreateWizard.js`):**
+  - Switched `OPENAI_IMAGE_MODEL` from retired `gpt-image-1-mini` (which returned HTTP 400) to `gpt-image-2.5-flare` (`OPENAI_IMAGE_QUALITY=low` for low-usage testing) in `.env.local` and `lib/aiService.js`.
   - Added 13 curated palettes in `lib/palettes.js` with `resolvePalette(colorChoice, prompt, aiPaletteId, style)` priority (`swatch` -> longest English/Roman Urdu prompt keyword -> AI `paletteId` -> style default: `Premium=cocoa`, `Festive=crimson`, `Modern=teal`, `Minimal=cream`, `Kids=skyBlue`).
   - Removed hex-color generation from `createDesignPlan`; AI selects `paletteId` only, while fonts remain code-selected from `style`.
   - Added the `"Main color"` round swatch row (`Auto` + 13 palettes) to `CreateWizard` step 3 and `EditorWorkspace`, plus `"Color: <Label> (<source>)"` readout and `>= 4.5` contrast guards for yellow, orange, and cream palettes.
@@ -53,6 +54,7 @@
 
 ## Verified Status
 - `npm run build`: **PASS** (exit code `0`)
+- Hero Product Image (`gpt-image-2.5-flare`, `low` quality, `/editor`): **PASS** (verified live in browser)
 - Stage 1C Color Control + Live Browser Check (`/create`, `/editor`, `PNG (3x HD)` export, Mock Mode): **PASS**
 - Die-Cut API (`POST /api/diecut`, real mode): **PASS** (live SVG + `.cache/diecuts/` cache)
 - AI Artwork API (`POST /api/ai`, sample mode, no limit): **PASS**
