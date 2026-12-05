@@ -112,10 +112,32 @@ function getContrastRatio(hex1, hex2) {
   return (bright + 0.05) / (dark + 0.05);
 }
 
-function pickTextColor(bgHex, cream = "#FFFDF8", ink = "#1B1B1B") {
-  return getContrastRatio(cream, bgHex) >= getContrastRatio(ink, bgHex)
-    ? cream
-    : ink;
+function pickTextColor(
+  bgHex,
+  cream = "#FFFDF8",
+  ink = "#1B1B1B",
+  minRatio = 4.5
+) {
+  const candidates = [cream, ink];
+  let best = cream;
+  let bestRatio = -1;
+  for (const c of candidates) {
+    const ratio = getContrastRatio(c, bgHex);
+    if (ratio > bestRatio) {
+      bestRatio = ratio;
+      best = c;
+    }
+  }
+  if (bestRatio >= minRatio) return best;
+
+  for (const fallback of ["#FFFFFF", "#111111", "#000000"]) {
+    const ratio = getContrastRatio(fallback, bgHex);
+    if (ratio > bestRatio) {
+      bestRatio = ratio;
+      best = fallback;
+    }
+  }
+  return best;
 }
 
 function ensureContrast(
@@ -126,7 +148,7 @@ function ensureContrast(
   ink = "#1B1B1B"
 ) {
   if (getContrastRatio(fg, bg) >= minRatio) return fg;
-  return pickTextColor(bg, cream, ink);
+  return pickTextColor(bg, cream, ink, minRatio);
 }
 
 function hexToRgba(hex, alpha = 1) {
@@ -554,17 +576,30 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         brandTopOffset = 0.22;
       }
 
-      // Brand Wordmark (Textbox, display/script font, 5-stop gold foil gradient + shadow)
+      // Brand Wordmark (Textbox, display/script font, 5-stop foil gradient on dark boxes or crisp contrast-safe solid on light/warm boxes)
       const isMinimal = plan?.style === "Minimal";
+      const isLightOrWarmBg = getLuminance(dominant) > 0.18;
+      const useGradientWordmark =
+        !isMinimal &&
+        !isLightOrWarmBg &&
+        getContrastRatio(accent, dominant) >= 4.0;
+      const brandFallbackFill = ensureContrast(
+        isLightOrWarmBg ? accentDark : accent,
+        dominant,
+        4.5,
+        cream,
+        ink
+      );
       const accentLighter = lightenHex(accent, 0.42);
-      const brandShadow = isMinimal
-        ? null
-        : new fabric.Shadow({
-            color: "rgba(0,0,0,0.45)",
-            blur: 6,
-            offsetX: 2,
-            offsetY: 3,
-          });
+      const brandShadow =
+        isMinimal || isLightOrWarmBg
+          ? null
+          : new fabric.Shadow({
+              color: "rgba(0,0,0,0.45)",
+              blur: 6,
+              offsetX: 2,
+              offsetY: 3,
+            });
 
       const brandObj = await addPanelText(plan?.brandName || "Craft Studio", {
         layerName: `Brand: ${plan?.brandName || "Wordmark"}`,
@@ -573,16 +608,16 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         maxW: front.w * 0.85,
         fontSize: Math.max(18, Math.round(front.w * 0.2)),
         fontLabel: pairing.brand,
-        fill: isMinimal ? ensureContrast(ink, dominant, 4.5, cream, ink) : accent,
+        fill: useGradientWordmark ? accent : brandFallbackFill,
         fontWeight: pairing.brand === "Playfair Display" ? "bold" : "normal",
         maxLines: 2,
         lineHeight: 1.05,
         shadow: brandShadow,
-        stroke: isMinimal ? null : accentDark,
-        strokeWidth: isMinimal ? 0 : 0.8,
+        stroke: useGradientWordmark ? accentDark : null,
+        strokeWidth: useGradientWordmark ? 0.8 : 0,
       });
 
-      if (brandObj && !isMinimal) {
+      if (brandObj && useGradientWordmark) {
         const bh = Math.max(24, brandObj.height || 40);
         brandObj.set(
           "fill",

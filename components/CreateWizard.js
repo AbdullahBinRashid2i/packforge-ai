@@ -3,6 +3,7 @@
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { PALETTES } from "../lib/palettes";
 
 const BOX_SHAPES = [
   {
@@ -59,6 +60,7 @@ export default function CreateWizard() {
 
   const [prompt, setPrompt] = useState("");
   const [style, setStyle] = useState("Modern");
+  const [colorChoice, setColorChoice] = useState("auto");
   const [useMagicPrompt, setUseMagicPrompt] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
 
@@ -155,6 +157,7 @@ export default function CreateWizard() {
           flatDimensions,
           prompt: prompt.trim(),
           style,
+          colorChoice,
           useMagicPrompt,
           logoDataUrl,
           productDataUrl,
@@ -480,21 +483,75 @@ export default function CreateWizard() {
               className="w-full rounded-[12px] border border-primary/20 bg-white px-4 py-3 text-sm text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary resize-none"
             />
 
-            <div className="flex flex-wrap gap-2">
-              {AI_STYLES.map((s) => (
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-primary">Style &amp; Fonts</div>
+              <div className="flex flex-wrap gap-2">
+                {AI_STYLES.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setStyle(s)}
+                    className={`px-3.5 py-1.5 rounded-[12px] text-xs font-semibold border transition cursor-pointer ${
+                      style === s
+                        ? "bg-primary text-white border-primary"
+                        : "bg-white text-ink/80 border-primary/15 hover:border-primary"
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Main color round swatches */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-primary">Main color</span>
+                <span className="text-ink/70">
+                  {colorChoice === "auto"
+                    ? "Auto"
+                    : PALETTES.find((p) => p.id === colorChoice)?.label || colorChoice}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
                 <button
-                  key={s}
                   type="button"
-                  onClick={() => setStyle(s)}
-                  className={`px-3.5 py-1.5 rounded-[12px] text-xs font-semibold border transition cursor-pointer ${
-                    style === s
-                      ? "bg-primary text-white border-primary"
-                      : "bg-white text-ink/80 border-primary/15 hover:border-primary"
+                  onClick={() => setColorChoice("auto")}
+                  title="Auto (from prompt, AI, or style)"
+                  aria-label="Auto color"
+                  className={`h-7 px-3 rounded-full text-xs font-semibold border transition cursor-pointer ${
+                    colorChoice === "auto"
+                      ? "bg-primary text-white border-primary ring-2 ring-primary/25"
+                      : "bg-white text-ink/80 border-primary/20 hover:border-primary"
                   }`}
                 >
-                  {s}
+                  Auto
                 </button>
-              ))}
+                {PALETTES.map((p) => {
+                  const active = colorChoice === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setColorChoice(p.id)}
+                      title={p.label}
+                      aria-label={p.label}
+                      aria-pressed={active}
+                      className={`w-7 h-7 rounded-full border transition cursor-pointer relative flex items-center justify-center ${
+                        active
+                          ? "ring-2 ring-offset-2 ring-primary border-white scale-110"
+                          : "border-black/20 hover:scale-105"
+                      }`}
+                      style={{ backgroundColor: p.colors.dominant }}
+                    >
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-white/60"
+                        style={{ backgroundColor: p.colors.accent }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Magic Prompt Enhancer switch */}

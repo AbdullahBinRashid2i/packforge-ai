@@ -6,6 +6,7 @@ import Link from "next/link";
 import LayersPanel from "./LayersPanel";
 import PreviewModal from "./PreviewModal";
 import ExportModal from "./ExportModal";
+import { PALETTES } from "../lib/palettes";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -71,6 +72,8 @@ export default function EditorWorkspace() {
   // AI artwork & Magic Prompt state
   const [aiPrompt, setAiPrompt] = useState("");
   const [aiStyle, setAiStyle] = useState("Modern");
+  const [aiColorChoice, setAiColorChoice] = useState("auto");
+  const [aiColorInfo, setAiColorInfo] = useState(null);
   const [useMagicPrompt, setUseMagicPrompt] = useState(true);
   const [enhancedPrompt, setEnhancedPrompt] = useState("");
   const [showEnhancedPrompt, setShowEnhancedPrompt] = useState(false);
@@ -183,6 +186,7 @@ export default function EditorWorkspace() {
     async ({
       promptText,
       styleChoice,
+      colorChoice = "auto",
       nextAttempt = 0,
       magic = true,
       customEnhanced = "",
@@ -210,6 +214,7 @@ export default function EditorWorkspace() {
           body: JSON.stringify({
             prompt: cleanPrompt,
             style: styleChoice,
+            colorChoice,
             attempt: nextAttempt,
             useMagicPrompt: magic,
             customEnhancedPrompt: customEnhanced,
@@ -229,6 +234,17 @@ export default function EditorWorkspace() {
         setAiPreviewUrl(data.imageUrl);
         setAiDesignPack(data.designPack || null);
         setEnhancedPrompt(data.enhancedPrompt || "");
+        setAiColorInfo(
+          data.colorInfo ||
+            (data.designPack?.plan?.paletteLabel
+              ? {
+                  id: data.designPack.plan.paletteId,
+                  label: data.designPack.plan.paletteLabel,
+                  source: data.designPack.plan.paletteSource,
+                  sourceLabel: data.designPack.plan.paletteSourceLabel,
+                }
+              : null)
+        );
         setAiAttempt(nextAttempt);
 
         if (data.designPack) {
@@ -270,6 +286,7 @@ export default function EditorWorkspace() {
 
       if (setup.prompt) setAiPrompt(setup.prompt);
       if (setup.style) setAiStyle(setup.style);
+      if (setup.colorChoice) setAiColorChoice(setup.colorChoice);
       if (typeof setup.useMagicPrompt === "boolean") {
         setUseMagicPrompt(setup.useMagicPrompt);
       }
@@ -296,6 +313,7 @@ export default function EditorWorkspace() {
         runFullGeneration({
           promptText: pending.prompt,
           styleChoice: pending.style || "Modern",
+          colorChoice: pending.colorChoice || "auto",
           nextAttempt: 0,
           magic: pending.useMagicPrompt !== false,
           logoUrl: pending.logoDataUrl || null,
@@ -311,6 +329,7 @@ export default function EditorWorkspace() {
     await runFullGeneration({
       promptText: aiPrompt,
       styleChoice: aiStyle,
+      colorChoice: aiColorChoice,
       nextAttempt,
       magic: useMagicPrompt,
       customEnhanced,
@@ -336,6 +355,7 @@ export default function EditorWorkspace() {
           action: "vector",
           prompt: clean,
           style: aiStyle,
+          colorChoice: aiColorChoice,
         }),
       });
       const data = await res.json();
@@ -797,24 +817,78 @@ export default function EditorWorkspace() {
             </div>
 
             {/* 5 style buttons */}
-            <div className="flex flex-wrap gap-1.5">
-              {AI_STYLES.map((style) => {
-                const active = aiStyle === style;
-                return (
-                  <button
-                    key={style}
-                    type="button"
-                    onClick={() => setAiStyle(style)}
-                    className={`px-2.5 py-1 rounded-[12px] text-xs font-medium border transition cursor-pointer ${
-                      active
-                        ? "bg-primary text-white border-primary"
-                        : "bg-white text-ink/80 border-primary/15 hover:border-primary"
-                    }`}
-                  >
-                    {style}
-                  </button>
-                );
-              })}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-primary">Style &amp; Fonts</div>
+              <div className="flex flex-wrap gap-1.5">
+                {AI_STYLES.map((style) => {
+                  const active = aiStyle === style;
+                  return (
+                    <button
+                      key={style}
+                      type="button"
+                      onClick={() => setAiStyle(style)}
+                      className={`px-2.5 py-1 rounded-[12px] text-xs font-medium border transition cursor-pointer ${
+                        active
+                          ? "bg-primary text-white border-primary"
+                          : "bg-white text-ink/80 border-primary/15 hover:border-primary"
+                      }`}
+                    >
+                      {style}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Main color round swatches */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-primary">Main color</span>
+                <span className="text-ink/70">
+                  {aiColorChoice === "auto"
+                    ? "Auto"
+                    : PALETTES.find((p) => p.id === aiColorChoice)?.label || aiColorChoice}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAiColorChoice("auto")}
+                  title="Auto (from prompt, AI, or style)"
+                  aria-label="Auto color"
+                  className={`h-6 px-2 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
+                    aiColorChoice === "auto"
+                      ? "bg-primary text-white border-primary ring-2 ring-primary/30"
+                      : "bg-white text-ink/80 border-primary/20 hover:border-primary"
+                  }`}
+                >
+                  Auto
+                </button>
+                {PALETTES.map((p) => {
+                  const active = aiColorChoice === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setAiColorChoice(p.id)}
+                      title={p.label}
+                      aria-label={p.label}
+                      aria-pressed={active}
+                      className={`w-6 h-6 rounded-full border transition cursor-pointer relative flex items-center justify-center ${
+                        active
+                          ? "ring-2 ring-offset-1 ring-primary border-white scale-110"
+                          : "border-black/20 hover:scale-105"
+                      }`}
+                      style={{ backgroundColor: p.colors.dominant }}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full border border-white/60"
+                        style={{ backgroundColor: p.colors.accent }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <button
@@ -830,22 +904,30 @@ export default function EditorWorkspace() {
             </button>
 
             {hasGeneratedDesign && (
-              <div className="bg-white rounded-[12px] p-2.5 border border-primary/15 grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={aiLoading}
-                  onClick={() => handleGenerateArtwork(aiAttempt + 1)}
-                  className="py-1.5 px-2 rounded-[12px] bg-panel text-primary text-xs font-semibold hover:bg-primary/10 cursor-pointer disabled:opacity-50"
-                >
-                  Try again
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWorkspaceMode("edit")}
-                  className="py-1.5 px-2 rounded-[12px] bg-primary text-white text-xs font-semibold hover:opacity-90 cursor-pointer"
-                >
-                  Edit layers →
-                </button>
+              <div className="space-y-1.5">
+                <div className="bg-white rounded-[12px] p-2.5 border border-primary/15 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() => handleGenerateArtwork(aiAttempt + 1)}
+                    className="py-1.5 px-2 rounded-[12px] bg-panel text-primary text-xs font-semibold hover:bg-primary/10 cursor-pointer disabled:opacity-50"
+                  >
+                    Try again
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceMode("edit")}
+                    className="py-1.5 px-2 rounded-[12px] bg-primary text-white text-xs font-semibold hover:opacity-90 cursor-pointer"
+                  >
+                    Edit layers →
+                  </button>
+                </div>
+                {aiColorInfo && (
+                  <p className="text-[11px] text-ink/75 px-1">
+                    Color: <strong className="text-ink">{aiColorInfo.label}</strong>{" "}
+                    {aiColorInfo.sourceLabel}
+                  </p>
+                )}
               </div>
             )}
 

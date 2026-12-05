@@ -8,6 +8,7 @@ export async function POST(request) {
       action = "box",
       prompt,
       style,
+      colorChoice = "auto",
       attempt,
       useMagicPrompt = true,
       customEnhancedPrompt = "",
@@ -16,7 +17,7 @@ export async function POST(request) {
     } = body || {};
 
     if (action === "vector") {
-      const vecResult = await generateVectorElement({ prompt, style });
+      const vecResult = await generateVectorElement({ prompt, style, colorChoice });
       if (!vecResult.ok) {
         return NextResponse.json(
           { error: vecResult.error },
@@ -34,6 +35,7 @@ export async function POST(request) {
     const result = await generateArtwork({
       prompt,
       style,
+      colorChoice,
       attempt,
       useMagicPrompt,
       customEnhancedPrompt,
@@ -53,6 +55,7 @@ export async function POST(request) {
       designPack: result.designPack,
       enhancedPrompt: result.enhancedPrompt,
       usedMagicPrompt: result.usedMagicPrompt,
+      colorInfo: result.colorInfo || null,
       mode: result.mode,
       provider: result.provider || result.mode,
     });

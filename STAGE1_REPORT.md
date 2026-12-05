@@ -78,3 +78,47 @@ Tested with prompt `"golden biscuits and chocolate is leaking from inside"` acro
 - **Stage 3 (Layout Variants, Tilted Badge, Ribbon & Side Panels):**
   - Add a tilted **front starburst / quality seal badge** (rotated `-12°` near the hero) and a **curved corner ribbon** for `"NEW"` / `"ARTISAN"`.
   - Support 2–3 **layout variants** per style (e.g. centered hero vs diagonal split vs framed window) and richer side-panel icon + nutrition highlights.
+
+---
+
+# PackForge AI — Stage 1C Report (Color Control)
+
+## 1. Stage 1C Backups Created (`backups/`)
+- `lib/aiService.js` -> `backups/aiService.v2.js`
+- `components/EditorWorkspace.js` -> `backups/EditorWorkspace.v2.js`
+- `components/CreateWizard.js` -> `backups/CreateWizard.v2.js`
+
+---
+
+## 2. Root Cause Diagnosed (Before Edits)
+- **Why Premium always gave purple:** `generateArtwork` -> `createDesignPlan` ignored color words in prompts and called `pickStylePalette(style, attempt)` indexed only by `attempt % 2`, while `"Generate full box"` always sent `attempt = 0` (`STYLE_PALETTES.Premium[0]` = `#4A1942` purple).
+- **Why product image did not generate:** OpenAI `/v1/images/generations` returns HTTP `400` (`"The model 'gpt-image-1-mini' does not exist."`) for `OPENAI_IMAGE_MODEL=gpt-image-1-mini`, so `generateOpenAIImage` logs a warning and returns `null` while `generateArtwork` returns the box without a hero image.
+
+---
+
+## 3. What Changed (Stage 1C)
+1. **`lib/palettes.js`** *(new file)*
+   - Defined the 13 curated `PALETTES` (`purple`, `cocoa`, `crimson`, `emerald`, `teal`, `royalBlue`, `navy`, `skyBlue`, `blackGold`, `orange`, `yellow`, `pink`, `cream`) with `id`, `label`, `keywords` (English + Roman Urdu), and 7 hex colors each.
+   - Defined `STYLE_DEFAULT_PALETTE` (`Premium=cocoa`, `Festive=crimson`, `Modern=teal`, `Minimal=cream`, `Kids=skyBlue`) and `resolvePalette(colorChoice, prompt, aiPaletteId, style)` in strict order: `swatch -> longest keyword match -> AI paletteId -> style default`.
+2. **`lib/aiService.js` & `app/api/ai/route.js`**
+   - Removed hardcoded `STYLE_PALETTES` and hex-returning instructions from `createDesignPlan`.
+   - `createDesignPlan` now asks the AI only for `paletteId` from the allowed `PALETTES` list; mock mode and real mode both resolve colors and `colorInfo` (`label` + `sourceLabel`) via `resolvePalette`.
+   - Font pairing stays code-driven from `style` via `STYLE_DEFAULT_PAIRING`.
+3. **`components/EditorCanvas.js`**
+   - Strengthened `pickTextColor` / `ensureContrast` fallback (`cream`, `ink`, `#FFFFFF`, `#111111`, `#000000`) and gated the metallic gradient wordmark by luminance/contrast so yellow, orange, cream, pink, and skyBlue boxes stay at `>= 4.5` WCAG contrast on all panel text.
+4. **`components/EditorWorkspace.js` & `components/CreateWizard.js`**
+   - Added the `"Main color"` row of round color swatches (`Auto` default + all 13 palettes) in both panels and wired `colorChoice` to `sessionStorage` and `POST /api/ai`.
+   - Displayed `Color: <Label> <sourceLabel>` right below the generation controls in `EditorWorkspace`.
+
+---
+
+## 4. Stage 1C Test Results (PASS / FAIL)
+
+| # | Test | Result | Evidence |
+|---|------|--------|----------|
+| 1 | Prompt `"blue biscuit box"`, style `Premium` -> `royalBlue` palette, script/serif fonts | **PASS** | API returned `paletteId: royalBlue`, `fontPairing: scriptSerif`; verified visually on `/editor` (`Bluecrest`, gold script + serif title, `Color: Royal Blue (from your prompt)`). |
+| 2 | `"neela"` -> `royalBlue`, `"dark blue"` -> `navy`, `"sky blue"` -> `skyBlue` | **PASS** | Verified via unit check and live `POST /api/ai`: `neela -> royalBlue`, `dark blue -> navy`, `sky blue -> skyBlue`. |
+| 3 | Swatch `Crimson` selected while prompt says `"blue"` -> `crimson` (swatch wins) | **PASS** | API returned `paletteId: crimson`, `sourceLabel: (from swatch)`; verified visually on `/editor` (`Color: Crimson & Gold (from swatch)`). |
+| 4 | `Auto`, no color word, `"chocolate biscuits"`, `Premium`, `"Try again"` x3 -> not always purple | **PASS** | `"chocolate biscuits"` matched `cocoa` x3; `"vanilla butter biscuits"` (no color word) returned `cream` (`chosen by AI`) x3; Mock mode `Premium` default is `cocoa`. |
+| 5 | Yellow, orange, and cream designs: all text readable (contrast `>= 4.5`) | **PASS** | Code audit confirmed `>= 4.5` contrast (`yellow` min `6.34`, `orange` min `4.56`, `cream` min `4.82`); visually verified crisp dark text on screen on `Sunny Yellow`, `Sunset Orange`, and `Cream & Terracotta`. |
+| 6 | Mock mode works. No console errors. PNG export still opens. | **PASS** | Mock mode returned `royalBlue`/`crimson`/`cocoa` per rule order. Zero HTTP failures and zero JS console errors during generations/export (Edit Mode resize logged benign `ResizeObserver loop` browser notice). Export modal opened and downloaded `vanilla-treats.png` (`PNG (3x HD)`); `npm run build` exited `0`. |
