@@ -50,11 +50,15 @@
   - Removed hex-color generation from `createDesignPlan`; AI selects `paletteId` only, while fonts remain code-selected from `style`.
   - Added the `"Main color"` round swatch row (`Auto` + 13 palettes) to `CreateWizard` step 3 and `EditorWorkspace`, plus `"Color: <Label> (<source>)"` readout and `>= 4.5` contrast guards for yellow, orange, and cream palettes.
 
+- **Hero Safe-Slot & Smooth Footer Gradient ([components/EditorCanvas.js](file:///f:/University%20Work/Web%20tech/1st%20semester%20project/PackForgeAi/components/EditorCanvas.js), [lib/aiService.js](file:///f:/University%20Work/Web%20tech/1st%20semester%20project/PackForgeAi/lib/aiService.js)):**
+  - Measured `titleObj`'s real bottom Y to size and center the hero product strictly between the title and footer (fixing overlap when brand/title wrap to 2 lines).
+  - Contained `Hero Glow` inside the front hero slot and replaced the blunt solid `Front Footer Band` with a feathered top linear gradient (`coords: { x1: 0, y1: 0, x2: 0, y2: footerBandH }`) so the front panel melts smoothly into the footer with no hard cut line.
+
 ---
 
 ## Verified Status
 - `npm run build`: **PASS** (exit code `0`)
-- Hero Product Image (`gpt-image-2.5-flare`, `low` quality, `/editor`): **PASS** (verified live in browser)
+- Hero Product Image (`gpt-image-2.5-flare`, `low` quality, zero overlap, smooth footer fade on `/editor`): **PASS** (verified live in browser)
 - Stage 1C Color Control + Live Browser Check (`/create`, `/editor`, `PNG (3x HD)` export, Mock Mode): **PASS**
 - Die-Cut API (`POST /api/diecut`, real mode): **PASS** (live SVG + `.cache/diecuts/` cache)
 - AI Artwork API (`POST /api/ai`, sample mode, no limit): **PASS**

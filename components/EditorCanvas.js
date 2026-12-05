@@ -313,8 +313,8 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       const boxCX = dieCut ? dieCut.left : CANVAS_WIDTH / 2;
       const boxCY = dieCut ? dieCut.top : CANVAS_HEIGHT / 2;
 
-      // Clipped Fabric Rect with radial gradient: dominantLight in center -> dominantDark at edges
-      const baseRadius = Math.max(boxW, boxH) * 0.56;
+      // Clipped Fabric Rect with wide soft radial gradient: dominantLight in center -> dominantDark at edges
+      const baseRadius = Math.max(boxW, boxH) * 0.78;
       const bgGradRect = new fabric.Rect({
         id: makeId(),
         layerName: "Box Gradient Base",
@@ -644,7 +644,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         brandBottomY + Math.max(14, front.h * 0.055)
       );
 
-      await addPanelText(plan?.productName, {
+      const titleObj = await addPanelText(plan?.productName, {
         layerName: `Title: ${plan?.productName}`,
         x: front.cx,
         y: titleY,
@@ -677,10 +677,20 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         strokeWidth: 1.5,
       });
 
-      // Hero Glow: radial gradient from accent (opacity 0.35) to transparent, ~1.3x hero size
-      const heroTargetW = front.w * 0.95;
-      const heroGlowRadius = (heroTargetW * 1.3) / 2;
-      const heroCenterY = frontTopY + front.h * 0.58;
+      // Dynamic Hero Safe Slot: strictly below Title and above Footer (zero text overlap)
+      const titleBottomY = titleObj
+        ? titleObj.top + (titleObj.height || 18) / 2
+        : titleY + 14;
+      const footerTopY = front.cy + front.h / 2 - footerH;
+      const heroSlotTop = titleBottomY + Math.max(10, front.h * 0.032);
+      const heroSlotBottom = footerTopY - Math.max(10, front.h * 0.03);
+      const availHeroH = Math.max(44, heroSlotBottom - heroSlotTop);
+      const heroCenterY = heroSlotTop + availHeroH / 2;
+      const heroTargetW = front.w * 0.84;
+
+      // Subtle Hero Glow contained inside the safe slot so edges never clip harshly against folds/footer
+      const heroGlowRadius = Math.min(front.w * 0.44, availHeroH * 0.58);
+      const glowMaxAlpha = isLightOrWarmBg ? 0.16 : 0.3;
       const heroGlow = new fabric.Circle({
         id: makeId(),
         layerName: "Hero Glow",
@@ -701,8 +711,8 @@ const EditorCanvas = forwardRef(function EditorCanvas(
             y2: heroGlowRadius,
           },
           colorStops: [
-            { offset: 0, color: hexToRgba(accent, 0.35) },
-            { offset: 0.65, color: hexToRgba(accent, 0.12) },
+            { offset: 0, color: hexToRgba(accent, glowMaxAlpha) },
+            { offset: 0.58, color: hexToRgba(accent, glowMaxAlpha * 0.3) },
             { offset: 1, color: hexToRgba(accent, 0) },
           ],
         }),
@@ -711,13 +721,12 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       });
       canvas.add(heroGlow);
 
-      // Loose tilted Hero Product (~95% front width, y=58%, -6 deg, clipped to front fold lines)
+      // Loose tilted Hero Product fit strictly inside [heroSlotTop, heroSlotBottom]
       if (activeHeroUrl) {
         const heroImg = await fabric.FabricImage.fromURL(activeHeroUrl);
-        const maxHeroH = front.h * 0.56;
         const hScale = Math.min(
           heroTargetW / (heroImg.width || heroTargetW),
-          maxHeroH / (heroImg.height || maxHeroH)
+          availHeroH / (heroImg.height || availHeroH)
         );
         heroImg.scale(hScale);
         const heroClip = new fabric.Rect({
@@ -740,12 +749,12 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           top: heroCenterY,
           originX: "center",
           originY: "center",
-          angle: -6,
+          angle: -5,
           shadow: new fabric.Shadow({
-            color: "rgba(0, 0, 0, 0.5)",
-            blur: 28,
+            color: isLightOrWarmBg ? "rgba(0, 0, 0, 0.24)" : "rgba(0, 0, 0, 0.45)",
+            blur: isLightOrWarmBg ? 16 : 24,
             offsetX: 0,
-            offsetY: 14,
+            offsetY: isLightOrWarmBg ? 6 : 12,
           }),
           clipPath: heroClip,
           locked: false,
@@ -756,19 +765,37 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         canvas.add(heroImg);
       }
 
-      // Front Footer Band (dominantDark + contrast-checked Tagline & Net Weight)
+      // Front Footer Band with soft vertical top feather (no hard horizontal cut edge)
       const footerY = front.cy + front.h / 2 - footerH / 2;
+      const footerFadeH = Math.max(20, footerH * 0.6);
+      const footerBandH = footerH + footerFadeH;
       const footerTagColor = ensureContrast(cream, dominantDark, 4.5, cream, ink);
       const footerNetColor = ensureContrast(accent, dominantDark, 4.5, cream, ink);
 
-      await addVectorRect({
+      const footerBandRect = new fabric.Rect({
+        id: makeId(),
         layerName: "Front Footer Band",
-        x: front.cx,
-        y: footerY,
-        w: front.w,
-        h: footerH,
-        fill: dominantDark,
+        isAiLayer: true,
+        left: front.cx,
+        top: front.cy + front.h / 2 - footerBandH / 2,
+        originX: "center",
+        originY: "center",
+        width: front.w,
+        height: footerBandH,
+        fill: new fabric.Gradient({
+          type: "linear",
+          coords: { x1: 0, y1: 0, x2: 0, y2: footerBandH },
+          colorStops: [
+            { offset: 0, color: hexToRgba(dominantDark, 0) },
+            { offset: 0.45, color: hexToRgba(dominantDark, 0.85) },
+            { offset: 0.7, color: dominantDark },
+            { offset: 1, color: dominantDark },
+          ],
+        }),
+        clipPath: await createDieCutClipPath(),
+        locked: false,
       });
+      canvas.add(footerBandRect);
       await addPanelText(plan?.tagline, {
         layerName: "Front: Tagline",
         x: front.cx,
