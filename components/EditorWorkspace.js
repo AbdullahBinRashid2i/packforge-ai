@@ -7,6 +7,7 @@ import LayersPanel from "./LayersPanel";
 import PreviewModal from "./PreviewModal";
 import ExportModal from "./ExportModal";
 import { PALETTES } from "../lib/palettes";
+import { getSupabaseBrowserClient } from "../lib/supabase/browser";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -108,6 +109,103 @@ export default function EditorWorkspace() {
   const [previewFlatUrl, setPreviewFlatUrl] = useState(null);
   const [previewBoxUrl, setPreviewBoxUrl] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [user, setUser] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [savedProjectId, setSavedProjectId] = useState(null);
+  const pendingProjectRef = useRef(null);
+
+  const applyLoadedProject = useCallback((project) => {
+    const snapshot = project?.canvas_json?.fabric || project?.canvas_json;
+    if (!snapshot || !canvasRef.current?.loadCanvasJSON) return false;
+
+    setProjectName(project.name || "Untitled Box");
+    if (project.canvas_json?.flatDimensions) {
+      setFlatDimensions(project.canvas_json.flatDimensions);
+    }
+    if (project.canvas_json?.bgColor) {
+      setBgColor(project.canvas_json.bgColor);
+    }
+    canvasRef.current.loadCanvasJSON(snapshot).then(() => {
+      setStatusMsg(`Loaded saved project: ${project.name}`);
+    });
+    return true;
+  }, []);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) setUser(data.session?.user || null);
+    });
+
+    const projectId = new URLSearchParams(window.location.search).get("project");
+    if (projectId) {
+      supabase
+        .from("projects")
+        .select("id,name,canvas_json")
+        .eq("id", projectId)
+        .single()
+        .then(({ data, error }) => {
+          if (!active) return;
+          if (error || !data) {
+            setErrorMsg("Could not load that project.");
+            return;
+          }
+          setSavedProjectId(data.id);
+          if (!applyLoadedProject(data)) pendingProjectRef.current = data;
+        });
+    }
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setUser(session?.user || null);
+    });
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [applyLoadedProject]);
+
+  const handleSaveProject = async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !user) {
+      setErrorMsg("Please log in before saving a project.");
+      return;
+    }
+    const fabric = canvasRef.current?.getCanvasJSON();
+    if (!fabric) {
+      setErrorMsg("The editor is still loading. Please try again.");
+      return;
+    }
+
+    setSaving(true);
+    setErrorMsg(null);
+    const payload = {
+      name: projectName.trim() || "Untitled Box",
+      user_id: user.id,
+      canvas_json: { fabric, flatDimensions, bgColor },
+      thumbnail: canvasRef.current?.exportDataURL(false, 1) || null,
+      updated_at: new Date().toISOString(),
+    };
+    const query = savedProjectId
+      ? supabase.from("projects").update(payload).eq("id", savedProjectId).select("id").single()
+      : supabase.from("projects").insert(payload).select("id").single();
+    const { data, error } = await query;
+    setSaving(false);
+    if (error) {
+      setErrorMsg(error.message || "Could not save this project.");
+      return;
+    }
+    setSavedProjectId(data.id);
+    setStatusMsg("Project saved");
+  };
+
+  const handleLogout = async () => {
+    await getSupabaseBrowserClient()?.auth.signOut();
+    setUser(null);
+    setStatusMsg("Logged out");
+  };
 
   const handleZoomIn = () => {
     setZoom((prev) => Math.min(Number((prev + 0.2).toFixed(2)), 4));
@@ -307,6 +405,11 @@ export default function EditorWorkspace() {
   const handleShapeLoaded = useCallback(
     (shape) => {
       setStatusMsg(`Loaded ${shape.name}`);
+      if (pendingProjectRef.current) {
+        const project = pendingProjectRef.current;
+        pendingProjectRef.current = null;
+        applyLoadedProject(project);
+      }
       const pending = pendingSetupRef.current;
       if (pending && pending.prompt) {
         pendingSetupRef.current = null;
@@ -322,7 +425,7 @@ export default function EditorWorkspace() {
         });
       }
     },
-    [runFullGeneration]
+    [runFullGeneration, applyLoadedProject]
   );
 
   const handleGenerateArtwork = async (nextAttempt = 0, customEnhanced = "") => {
@@ -551,6 +654,22 @@ export default function EditorWorkspace() {
           >
             Export
           </button>
+          <button
+            type="button"
+            onClick={handleSaveProject}
+            disabled={saving}
+            className="px-4 py-2 rounded-[12px] bg-primary text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition cursor-pointer"
+          >
+            {saving ? "Saving..." : "Save"}
+          </button>
+          {user ? (
+            <>
+              <Link href="/projects" className="px-3 py-2 rounded-[12px] bg-panel text-primary text-sm font-semibold">Projects</Link>
+              <button type="button" onClick={handleLogout} className="px-3 py-2 rounded-[12px] bg-white border border-primary/15 text-primary text-sm font-semibold">Log out</button>
+            </>
+          ) : (
+            <Link href="/login" className="px-3 py-2 rounded-[12px] bg-white border border-primary/15 text-primary text-sm font-semibold">Log in</Link>
+          )}
         </div>
       </header>
 

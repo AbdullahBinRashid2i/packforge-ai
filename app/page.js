@@ -1,7 +1,29 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { getSupabaseBrowserClient } from "../lib/supabase/browser";
 
 // Home page following the PackForge AI design brief
 export default function HomePage() {
+  const [user, setUser] = useState(null);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user || null));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user || null);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  async function handleLogout() {
+    await getSupabaseBrowserClient()?.auth.signOut();
+    setUser(null);
+  }
+
   const steps = [
     {
       number: "1",
@@ -36,7 +58,7 @@ export default function HomePage() {
             PackForge AI
           </Link>
 
-          <nav className="flex items-center gap-6 text-sm font-medium">
+          <nav className="flex flex-wrap items-center justify-end gap-3 sm:gap-6 text-sm font-medium">
             <Link
               href="/"
               className="text-primary font-semibold hover:opacity-80 transition"
@@ -55,6 +77,28 @@ export default function HomePage() {
             >
               Studio Editor
             </Link>
+            {user ? (
+              <>
+                <Link href="/projects" className="rounded-xl bg-panel px-3 py-2 text-primary font-semibold">
+                  Projects
+                </Link>
+                <button type="button" onClick={handleLogout} className="rounded-xl bg-white border border-primary/15 px-3 py-2 text-primary font-semibold">
+                  Log out
+                </button>
+                <span className="hidden xl:inline max-w-44 truncate text-xs text-ink/60" title={user.email}>
+                  {user.email}
+                </span>
+              </>
+            ) : (
+              <>
+                <Link href="/login" className="rounded-xl bg-white border border-primary/15 px-3 py-2 text-primary font-semibold">
+                  Log in
+                </Link>
+                <Link href="/signup" className="rounded-xl bg-primary px-3 py-2 text-white font-semibold">
+                  Sign up
+                </Link>
+              </>
+            )}
           </nav>
         </div>
       </header>

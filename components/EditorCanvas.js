@@ -2177,6 +2177,28 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       });
     },
 
+    getCanvasJSON() {
+      const canvas = fabricRef.current;
+      if (!canvas) return null;
+      return canvas.toObject(CUSTOM_PROPS);
+    },
+
+    async loadCanvasJSON(snapshot) {
+      const canvas = fabricRef.current;
+      if (!canvas || !snapshot) return false;
+
+      isRestoringRef.current = true;
+      await canvas.loadFromJSON(snapshot);
+      keepDieCutOnTop(canvas);
+      canvas.discardActiveObject();
+      canvas.renderAll();
+      isRestoringRef.current = false;
+      syncLayers(canvas);
+      syncSelection(canvas);
+      saveHistory(canvas);
+      return true;
+    },
+
     exportDataURL(includeDieCut = true, multiplier = 3) {
       const canvas = fabricRef.current;
       if (!canvas) return null;
