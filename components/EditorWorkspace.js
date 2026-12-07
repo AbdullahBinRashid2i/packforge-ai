@@ -181,6 +181,7 @@ export default function EditorWorkspace() {
 
     setSaving(true);
     setErrorMsg(null);
+    setStatusMsg("Saving project…");
     const payload = {
       name: projectName.trim() || "Untitled Box",
       user_id: user.id,
@@ -198,7 +199,7 @@ export default function EditorWorkspace() {
       return;
     }
     setSavedProjectId(data.id);
-    setStatusMsg("Project saved");
+    setStatusMsg("Project saved just now");
   };
 
   const handleLogout = async () => {
@@ -596,7 +597,10 @@ export default function EditorWorkspace() {
           <input
             type="text"
             value={projectName}
-            onChange={(e) => setProjectName(e.target.value)}
+            onChange={(e) => {
+              setProjectName(e.target.value);
+              setStatusMsg("Unsaved changes");
+            }}
             maxLength={60}
             aria-label="Project name"
             className="text-xs sm:text-sm px-3 py-1 rounded-[12px] bg-panel text-ink/90 font-medium border border-transparent focus:border-primary focus:bg-white focus:outline-none w-36 sm:w-48"
@@ -637,8 +641,8 @@ export default function EditorWorkspace() {
             </button>
           </div>
 
-          <span className="hidden xl:inline text-[11px] text-ink/60">
-            This is a draft file. A print shop must check it before printing.
+          <span aria-live="polite" className={`hidden xl:inline text-[11px] ${saving ? "text-accent" : statusMsg?.startsWith("Unsaved") ? "text-accent" : "text-ink/60"}`}>
+            {saving ? "Saving project…" : statusMsg || "Ready to edit"}
           </span>
           <button
             type="button"
@@ -660,7 +664,7 @@ export default function EditorWorkspace() {
             disabled={saving}
             className="px-4 py-2 rounded-[12px] bg-primary text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition cursor-pointer"
           >
-            {saving ? "Saving..." : "Save"}
+            {saving ? "Saving…" : "Save project"}
           </button>
           {user ? (
             <>
@@ -1210,7 +1214,7 @@ export default function EditorWorkspace() {
               >
                 Redo
               </button>
-              <span className="hidden xl:inline text-xs text-ink/70 ml-1 truncate max-w-[200px]">
+              <span aria-live="polite" className="hidden xl:inline text-xs text-ink/70 ml-1 truncate max-w-[200px]">
                 {statusMsg || "Ready"}
               </span>
             </div>
@@ -1246,8 +1250,9 @@ export default function EditorWorkspace() {
           </div>
 
           {errorMsg && (
-            <div className="w-full rounded-[12px] bg-error/10 border border-error/30 text-error px-4 py-2.5 text-sm">
-              {errorMsg}
+            <div role="alert" className="flex w-full items-start justify-between gap-3 rounded-[12px] border border-error/30 bg-error/10 px-4 py-2.5 text-sm text-error">
+              <span>{errorMsg}</span>
+              <button type="button" onClick={() => setErrorMsg(null)} className="shrink-0 font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" aria-label="Dismiss error">Dismiss</button>
             </div>
           )}
 
