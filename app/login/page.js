@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "../../lib/supabase/browser";
+import Button from "../../components/ui/Button";
+import Field from "../../components/ui/Field";
+import StatusMessage from "../../components/ui/StatusMessage";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -56,19 +59,15 @@ export default function LoginPage() {
         <Link href="/" className="text-xl font-bold text-primary">PackForge AI</Link>
         <h1 className="mt-8 text-2xl font-bold text-primary">Log in</h1>
         <p className="mt-2 text-sm text-ink/65">Open your saved packaging projects.</p>
-        <button type="button" onClick={handleGoogleLogin} disabled={busy} className="mt-6 w-full rounded-xl border border-primary/20 bg-white px-4 py-3 font-semibold text-primary disabled:opacity-60">
+        <Button type="button" variant="secondary" onClick={handleGoogleLogin} disabled={busy} className="mt-6 w-full">
           Continue with Google
-        </button>
+        </Button>
         <div className="my-5 flex items-center gap-3 text-xs text-ink/45"><span className="h-px flex-1 bg-primary/10" />or use email<span className="h-px flex-1 bg-primary/10" /></div>
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <label className="block text-sm font-medium text-ink">Email
-            <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-xl border border-primary/20 px-3 py-2.5 focus:outline-none focus:border-primary" />
-          </label>
-          <label className="block text-sm font-medium text-ink">Password
-            <input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full rounded-xl border border-primary/20 px-3 py-2.5 focus:outline-none focus:border-primary" />
-          </label>
-          {message && <p className="rounded-xl bg-error/10 px-3 py-2 text-sm text-error">{message}</p>}
-          <button disabled={busy} className="w-full rounded-xl bg-primary px-4 py-3 font-semibold text-white disabled:opacity-60">{busy ? "Logging in..." : "Log in"}</button>
+          <Field id="login-email" label="Email" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+          <Field id="login-password" label="Password" required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          {message && <StatusMessage>{message}</StatusMessage>}
+          <Button type="submit" disabled={busy} className="w-full">{busy ? "Logging in…" : "Log in"}</Button>
         </form>
         <p className="mt-5 text-sm text-ink/65">New here? <Link href="/signup" className="font-semibold text-primary">Create an account</Link></p>
       </div>

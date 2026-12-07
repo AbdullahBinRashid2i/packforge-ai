@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabaseBrowserClient } from "../../lib/supabase/browser";
+import Button from "../../components/ui/Button";
+import Field from "../../components/ui/Field";
+import StatusMessage from "../../components/ui/StatusMessage";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -46,14 +49,10 @@ export default function SignupPage() {
         <h1 className="mt-8 text-2xl font-bold text-primary">Create account</h1>
         <p className="mt-2 text-sm text-ink/65">Save and reopen your packaging designs.</p>
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <label className="block text-sm font-medium text-ink">Email
-            <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-xl border border-primary/20 px-3 py-2.5 focus:outline-none focus:border-primary" />
-          </label>
-          <label className="block text-sm font-medium text-ink">Password
-            <input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} className="mt-1 w-full rounded-xl border border-primary/20 px-3 py-2.5 focus:outline-none focus:border-primary" />
-          </label>
-          {message && <p className={`rounded-xl px-3 py-2 text-sm ${success ? "bg-success/10 text-success" : "bg-error/10 text-error"}`}>{message}</p>}
-          <button disabled={busy} className="w-full rounded-xl bg-primary px-4 py-3 font-semibold text-white disabled:opacity-60">{busy ? "Creating..." : "Create account"}</button>
+          <Field id="signup-email" label="Email" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+          <Field id="signup-password" label="Password" hint="Use at least 6 characters." required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          {message && <StatusMessage tone={success ? "success" : "error"}>{message}</StatusMessage>}
+          <Button type="submit" disabled={busy} className="w-full">{busy ? "Creating…" : "Create account"}</Button>
         </form>
         <p className="mt-5 text-sm text-ink/65">Already registered? <Link href="/login" className="font-semibold text-primary">Log in</Link></p>
       </div>
