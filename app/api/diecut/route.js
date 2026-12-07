@@ -1,10 +1,21 @@
 import { NextResponse } from "next/server";
 import { getDieCutBySize } from "../../../lib/dieCutService";
+import { rateLimit, rejectOversizedRequest, requireApiUser } from "../../../lib/security/request";
 
 export async function POST(request) {
   try {
+    const sizeError = rejectOversizedRequest(request, 32 * 1024);
+    if (sizeError) return NextResponse.json({ error: sizeError.error }, { status: sizeError.status });
+    const auth = await requireApiUser(request);
+    if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const limitError = rateLimit(request, "diecut", 20);
+    if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
     const body = await request.json();
     const { length, width, height } = body || {};
+
+    if (![length, width, height].every((value) => Number.isFinite(Number(value)) && Number(value) >= 20 && Number(value) <= 500)) {
+      return NextResponse.json({ error: "Each dimension must be between 20 mm and 500 mm." }, { status: 400 });
+    }
 
     const result = await getDieCutBySize({ length, width, height });
 

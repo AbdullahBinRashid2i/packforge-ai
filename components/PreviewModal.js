@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 
 const MOCKUP_SCENES = [
   {
@@ -65,7 +66,7 @@ export default function PreviewModal({
     try {
       const res = await fetch("/api/mockup3d", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
         body: JSON.stringify({
           dielineId,
           artworkDataUrl: boxImageUrl,

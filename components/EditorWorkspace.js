@@ -7,7 +7,7 @@ import LayersPanel from "./LayersPanel";
 import PreviewModal from "./PreviewModal";
 import ExportModal from "./ExportModal";
 import { PALETTES } from "../lib/palettes";
-import { getSupabaseBrowserClient } from "../lib/supabase/browser";
+import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -309,7 +309,7 @@ export default function EditorWorkspace() {
       try {
         const res = await fetch("/api/ai", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
           body: JSON.stringify({
             prompt: cleanPrompt,
             style: styleChoice,
@@ -454,7 +454,7 @@ export default function EditorWorkspace() {
     try {
       const res = await fetch("/api/ai", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
         body: JSON.stringify({
           action: "vector",
           prompt: clean,
@@ -491,7 +491,7 @@ export default function EditorWorkspace() {
     try {
       const res = await fetch("/api/relight", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
         body: JSON.stringify({
           imageDataUrl: sourceUrl,
           style: aiStyle,
@@ -551,7 +551,7 @@ export default function EditorWorkspace() {
     try {
       const res = await fetch("/api/diecut", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
         body: JSON.stringify({ length: l, width: w, height: h }),
       });
 

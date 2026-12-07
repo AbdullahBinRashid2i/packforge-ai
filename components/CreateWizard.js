@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Button from "./ui/Button";
 import StatusMessage from "./ui/StatusMessage";
+import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { PALETTES } from "../lib/palettes";
 
 const BOX_SHAPES = [
@@ -95,7 +96,7 @@ export default function CreateWizard() {
     try {
       const res = await fetch("/api/diecut", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
         body: JSON.stringify({ length: l, width: w, height: h }),
       });
       const data = await res.json();
@@ -123,7 +124,7 @@ export default function CreateWizard() {
     try {
       const res = await fetch("/api/relight", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
         body: JSON.stringify({
           imageDataUrl: productDataUrl,
           style,
