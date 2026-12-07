@@ -620,6 +620,8 @@ export default function EditorWorkspace() {
             <button
               type="button"
               onClick={() => setWorkspaceMode("ai")}
+              aria-pressed={workspaceMode === "ai"}
+              aria-label="Use AI Designer mode"
               className={`px-3 py-1 rounded-[10px] text-xs font-semibold transition cursor-pointer ${
                 workspaceMode === "ai"
                   ? "bg-primary text-white shadow-sm"
@@ -631,6 +633,8 @@ export default function EditorWorkspace() {
             <button
               type="button"
               onClick={() => setWorkspaceMode("edit")}
+              aria-pressed={workspaceMode === "edit"}
+              aria-label="Use Edit Mode"
               className={`px-3 py-1 rounded-[10px] text-xs font-semibold transition cursor-pointer ${
                 workspaceMode === "edit"
                   ? "bg-primary text-white shadow-sm"
@@ -647,6 +651,7 @@ export default function EditorWorkspace() {
           <button
             type="button"
             onClick={handleOpenPreview}
+            aria-label="Preview packaging design"
             className="px-4 py-2 rounded-[12px] bg-panel text-primary text-sm font-semibold hover:bg-primary hover:text-white transition cursor-pointer"
           >
             Preview
@@ -654,6 +659,7 @@ export default function EditorWorkspace() {
           <button
             type="button"
             onClick={() => setExportOpen(true)}
+            aria-label="Export packaging design"
             className="px-4 py-2 rounded-[12px] bg-accent text-white text-sm font-semibold hover:opacity-90 transition cursor-pointer"
           >
             Export
@@ -662,6 +668,7 @@ export default function EditorWorkspace() {
             type="button"
             onClick={handleSaveProject}
             disabled={saving}
+            aria-label={saving ? "Saving project" : "Save project"}
             className="px-4 py-2 rounded-[12px] bg-primary text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition cursor-pointer"
           >
             {saving ? "Saving…" : "Save project"}
@@ -1164,6 +1171,8 @@ export default function EditorWorkspace() {
                   type="button"
                   onClick={() => setToolMode("select")}
                   title="Select & Move (V)"
+                  aria-label="Select and move tool"
+                  aria-pressed={toolMode === "select"}
                   className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition cursor-pointer ${
                     toolMode === "select"
                       ? "bg-primary text-white"
@@ -1176,6 +1185,8 @@ export default function EditorWorkspace() {
                   type="button"
                   onClick={() => setToolMode("hand")}
                   title="Hand / Pan Tool (H or hold Spacebar)"
+                  aria-label="Pan canvas tool"
+                  aria-pressed={toolMode === "hand"}
                   className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition cursor-pointer ${
                     toolMode === "hand"
                       ? "bg-primary text-white"
@@ -1188,6 +1199,8 @@ export default function EditorWorkspace() {
                   type="button"
                   onClick={() => setToolMode("zoom")}
                   title="Zoom Tool (Z — click to zoom in, Alt+click to zoom out)"
+                  aria-label="Zoom canvas tool"
+                  aria-pressed={toolMode === "zoom"}
                   className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition cursor-pointer ${
                     toolMode === "zoom"
                       ? "bg-primary text-white"
