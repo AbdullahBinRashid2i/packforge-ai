@@ -3,6 +3,8 @@
 import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import Button from "./ui/Button";
+import StatusMessage from "./ui/StatusMessage";
 import { PALETTES } from "../lib/palettes";
 
 const BOX_SHAPES = [
@@ -210,11 +212,7 @@ export default function CreateWizard() {
           </p>
         </div>
 
-        {errorMsg && (
-          <div className="rounded-[12px] bg-error/10 border border-error/30 text-error px-4 py-3 text-sm">
-            {errorMsg}
-          </div>
-        )}
+        {errorMsg && <StatusMessage>{errorMsg}</StatusMessage>}
 
         <form onSubmit={handleStartGenerate} className="space-y-6">
           {/* STEP 1: BOX SHAPE & SIZE */}
@@ -587,12 +585,14 @@ export default function CreateWizard() {
               Skip AI &amp; open blank studio editor →
             </Link>
 
-            <button
+            <Button
               type="submit"
-              className="w-full sm:w-auto px-8 py-4 rounded-[12px] bg-accent text-white font-semibold text-base shadow-sm hover:opacity-90 transition cursor-pointer"
+              variant="accent"
+              size="lg"
+              className="w-full sm:w-auto"
             >
               Generate Full Packaging →
-            </button>
+            </Button>
           </div>
         </form>
       </main>
