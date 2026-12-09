@@ -1,7 +1,30 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { getSupabaseBrowserClient } from "../lib/supabase/browser";
+import Button from "../components/ui/Button";
 
 // Home page following the PackForge AI design brief
 export default function HomePage() {
+  const [user, setUser] = useState(null);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user || null));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user || null);
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  async function handleLogout() {
+    await getSupabaseBrowserClient()?.auth.signOut();
+    setUser(null);
+  }
+
   const steps = [
     {
       number: "1",
@@ -26,8 +49,8 @@ export default function HomePage() {
   return (
     <div className="min-h-screen flex flex-col bg-bg text-ink">
       {/* Header */}
-      <header className="w-full border-b border-primary/10 bg-bg/90">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between">
+      <header className="sticky top-0 z-40 w-full border-b border-primary/10 bg-bg/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6 sm:py-4">
           <Link
             href="/"
             className="text-xl font-bold tracking-tight text-primary"
@@ -36,25 +59,47 @@ export default function HomePage() {
             PackForge AI
           </Link>
 
-          <nav className="flex items-center gap-6 text-sm font-medium">
+          <nav aria-label="Primary navigation" className="flex items-center gap-2 text-sm font-medium sm:gap-5">
             <Link
               href="/"
-              className="text-primary font-semibold hover:opacity-80 transition"
+              className="hidden text-primary font-semibold transition hover:opacity-80 sm:inline"
             >
               Home
             </Link>
             <Link
               href="/create"
-              className="text-ink/80 hover:text-primary transition"
+              className="hidden text-ink/80 transition hover:text-primary sm:inline"
             >
               New Design
             </Link>
             <Link
               href="/editor"
-              className="text-ink/80 hover:text-primary transition"
+              className="hidden text-ink/80 transition hover:text-primary sm:inline"
             >
               Studio Editor
             </Link>
+            {user ? (
+              <>
+                <Link href="/projects" className="hidden rounded-xl bg-panel px-3 py-2 font-semibold text-primary sm:inline-flex">
+                  Projects
+                </Link>
+                <Button type="button" variant="secondary" size="sm" onClick={handleLogout} className="hidden sm:inline-flex">
+                  Log out
+                </Button>
+                <span className="hidden xl:inline max-w-44 truncate text-xs text-ink/60" title={user.email}>
+                  {user.email}
+                </span>
+              </>
+            ) : (
+              <>
+                <Link href="/login" className="inline-flex min-h-10 items-center rounded-xl border border-primary/15 bg-white px-3 font-semibold text-primary">
+                  Log in
+                </Link>
+                <Link href="/signup" className="hidden min-h-10 items-center rounded-xl bg-primary px-3 font-semibold text-white sm:inline-flex">
+                  Sign up
+                </Link>
+              </>
+            )}
           </nav>
         </div>
       </header>
@@ -62,11 +107,11 @@ export default function HomePage() {
       {/* Hero Section */}
       <main className="flex-1">
         <section className="max-w-5xl mx-auto px-6 py-20 text-center">
-          <span className="inline-block px-4 py-1.5 mb-6 text-xs font-semibold tracking-wide uppercase rounded-full bg-panel text-primary">
+          <span className="mb-6 inline-block rounded-full bg-panel px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
             Made for home bakers &amp; small shops
           </span>
 
-          <h1 className="text-4xl sm:text-5xl font-bold text-primary leading-tight max-w-2xl mx-auto">
+          <h1 className="mx-auto max-w-2xl text-4xl font-bold leading-tight text-primary sm:text-5xl">
             Design print-ready packaging in minutes
           </h1>
 
@@ -75,16 +120,16 @@ export default function HomePage() {
             with AI artwork—no design skills needed.
           </p>
 
-          <div className="mt-9 flex flex-wrap items-center justify-center gap-4">
+          <div className="mt-9 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center sm:gap-4">
             <Link
               href="/create"
-              className="inline-block px-8 py-4 rounded-[12px] bg-accent text-white font-semibold text-base shadow-sm hover:opacity-90 transition"
+              className="inline-flex min-h-12 items-center justify-center rounded-xl bg-accent px-8 text-base font-semibold text-white shadow-sm transition hover:opacity-90"
             >
               Start designing
             </Link>
             <Link
               href="/editor"
-              className="inline-block px-6 py-4 rounded-[12px] bg-panel text-primary font-semibold text-base border border-primary/15 hover:border-primary transition"
+              className="inline-flex min-h-12 items-center justify-center rounded-xl border border-primary/15 bg-panel px-6 text-base font-semibold text-primary transition hover:border-primary"
             >
               Open studio editor
             </Link>

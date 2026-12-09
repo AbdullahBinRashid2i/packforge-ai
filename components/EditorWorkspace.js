@@ -15,6 +15,7 @@ import {
   FRONT_ARCHETYPE_LABELS,
 } from "../lib/layouts/chooseLayoutSpec";
 import { renderFrontOnly } from "../lib/layouts/front";
+import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -125,6 +126,132 @@ export default function EditorWorkspace() {
   const [frontBatch, setFrontBatch] = useState(0);
   const [pendingUserAssets, setPendingUserAssets] = useState(null);
   const [pendingAiMode, setPendingAiMode] = useState(null);
+  const [user, setUser] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [savedProjectId, setSavedProjectId] = useState(null);
+  const pendingProjectRef = useRef(null);
+
+  const applyLoadedProject = useCallback((project) => {
+    const snapshot = project?.canvas_json?.fabric || project?.canvas_json;
+    if (!snapshot) return false;
+
+    if (project?.canvas_json?.projectJson && canvasRef.current?.loadProjectJSON) {
+      setProjectName(project.name || "Untitled Box");
+      if (project.canvas_json?.flatDimensions) {
+        setFlatDimensions(project.canvas_json.flatDimensions);
+      }
+      if (project.canvas_json?.bgColor) {
+        setBgColor(project.canvas_json.bgColor);
+      }
+      canvasRef.current.loadProjectJSON(project.canvas_json.projectJson).then((ok) => {
+        if (ok) {
+          setHasGeneratedDesign(true);
+          setStatusMsg(`Loaded saved project: ${project.name}`);
+        }
+      });
+      return true;
+    }
+
+    if (!canvasRef.current?.loadCanvasJSON) return false;
+    setProjectName(project.name || "Untitled Box");
+    if (project.canvas_json?.flatDimensions) {
+      setFlatDimensions(project.canvas_json.flatDimensions);
+    }
+    if (project.canvas_json?.bgColor) {
+      setBgColor(project.canvas_json.bgColor);
+    }
+    canvasRef.current.loadCanvasJSON(snapshot).then(() => {
+      setHasGeneratedDesign(true);
+      setStatusMsg(`Loaded saved project: ${project.name}`);
+    });
+    return true;
+  }, []);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (active) setUser(data.session?.user || null);
+    });
+
+    const projectId = new URLSearchParams(window.location.search).get("project");
+    if (projectId) {
+      supabase
+        .from("projects")
+        .select("id,name,canvas_json")
+        .eq("id", projectId)
+        .single()
+        .then(({ data, error }) => {
+          if (!active) return;
+          if (error || !data) {
+            setErrorMsg("Could not load that project.");
+            return;
+          }
+          setSavedProjectId(data.id);
+          if (!applyLoadedProject(data)) pendingProjectRef.current = data;
+        });
+    }
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setUser(session?.user || null);
+    });
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, [applyLoadedProject]);
+
+  const handleSaveProject = async () => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !user) {
+      setErrorMsg("Please log in before saving a project.");
+      return;
+    }
+    const fabric = canvasRef.current?.getCanvasJSON();
+    if (!fabric) {
+      setErrorMsg("The editor is still loading. Please try again.");
+      return;
+    }
+
+    setSaving(true);
+    setErrorMsg(null);
+    setStatusMsg("Saving project…");
+    const projectJson = canvasRef.current?.getProjectJSON?.() || null;
+    const payload = {
+      name: projectName.trim() || "Untitled Box",
+      user_id: user.id,
+      canvas_json: {
+        fabric,
+        flatDimensions,
+        bgColor,
+        ...(projectJson ? { projectJson } : {}),
+      },
+      thumbnail:
+        canvasRef.current?.getThumbnailDataUrl?.() ||
+        canvasRef.current?.exportDataURL(false, 1) ||
+        null,
+      updated_at: new Date().toISOString(),
+    };
+    const query = savedProjectId
+      ? supabase.from("projects").update(payload).eq("id", savedProjectId).select("id").single()
+      : supabase.from("projects").insert(payload).select("id").single();
+    const { data, error } = await query;
+    setSaving(false);
+    if (error) {
+      setErrorMsg(error.message || "Could not save this project.");
+      return;
+    }
+    setSavedProjectId(data.id);
+    setStatusMsg("Project saved just now");
+  };
+
+  const handleLogout = async () => {
+    await getSupabaseBrowserClient()?.auth.signOut();
+    setUser(null);
+    setStatusMsg("Logged out");
+  };
 
   const handleZoomIn = () => {
     setZoom((prev) => Math.min(Number((prev + 0.2).toFixed(2)), 4));
@@ -287,7 +414,7 @@ export default function EditorWorkspace() {
         };
         const res = await fetch("/api/ai", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
           body: JSON.stringify({
             prompt: cleanPrompt,
             style: styleChoice,
@@ -424,6 +551,11 @@ export default function EditorWorkspace() {
   const handleShapeLoaded = useCallback(
     (shape) => {
       setStatusMsg(`Loaded ${shape.name}`);
+      if (pendingProjectRef.current) {
+        const project = pendingProjectRef.current;
+        pendingProjectRef.current = null;
+        applyLoadedProject(project);
+      }
       const pending = pendingSetupRef.current;
       if (pending && pending.prompt) {
         pendingSetupRef.current = null;
@@ -439,7 +571,7 @@ export default function EditorWorkspace() {
         });
       }
     },
-    [runFullGeneration]
+    [runFullGeneration, applyLoadedProject]
   );
 
   const handleGenerateArtwork = async (nextAttempt = 0, customEnhanced = "") => {
@@ -467,7 +599,7 @@ export default function EditorWorkspace() {
     try {
       const res = await fetch("/api/ai", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
         body: JSON.stringify({
           action: "vector",
           prompt: clean,
@@ -504,7 +636,7 @@ export default function EditorWorkspace() {
     try {
       const res = await fetch("/api/relight", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
         body: JSON.stringify({
           imageDataUrl: sourceUrl,
           style: aiStyle,
@@ -564,7 +696,7 @@ export default function EditorWorkspace() {
     try {
       const res = await fetch("/api/diecut", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
         body: JSON.stringify({ length: l, width: w, height: h }),
       });
 
@@ -610,7 +742,10 @@ export default function EditorWorkspace() {
           <input
             type="text"
             value={projectName}
-            onChange={(e) => setProjectName(e.target.value)}
+            onChange={(e) => {
+              setProjectName(e.target.value);
+              setStatusMsg("Unsaved changes");
+            }}
             maxLength={60}
             aria-label="Project name"
             className="text-xs sm:text-sm px-3 py-1 rounded-[12px] bg-panel text-ink/90 font-medium border border-transparent focus:border-primary focus:bg-white focus:outline-none w-36 sm:w-48"
@@ -630,6 +765,8 @@ export default function EditorWorkspace() {
             <button
               type="button"
               onClick={() => setWorkspaceMode("ai")}
+              aria-pressed={workspaceMode === "ai"}
+              aria-label="Use AI Designer mode"
               className={`px-3 py-1 rounded-[10px] text-xs font-semibold transition cursor-pointer ${
                 workspaceMode === "ai"
                   ? "bg-primary text-white shadow-sm"
@@ -641,6 +778,8 @@ export default function EditorWorkspace() {
             <button
               type="button"
               onClick={() => setWorkspaceMode("edit")}
+              aria-pressed={workspaceMode === "edit"}
+              aria-label="Use Edit Mode"
               className={`px-3 py-1 rounded-[10px] text-xs font-semibold transition cursor-pointer ${
                 workspaceMode === "edit"
                   ? "bg-primary text-white shadow-sm"
@@ -651,12 +790,13 @@ export default function EditorWorkspace() {
             </button>
           </div>
 
-          <span className="hidden xl:inline text-[11px] text-ink/60">
-            This is a draft file. A print shop must check it before printing.
+          <span aria-live="polite" className={`hidden xl:inline text-[11px] ${saving ? "text-accent" : statusMsg?.startsWith("Unsaved") ? "text-accent" : "text-ink/60"}`}>
+            {saving ? "Saving project…" : statusMsg || "Ready to edit"}
           </span>
           <button
             type="button"
             onClick={handleOpenPreview}
+            aria-label="Preview packaging design"
             className="px-4 py-2 rounded-[12px] bg-panel text-primary text-sm font-semibold hover:bg-primary hover:text-white transition cursor-pointer"
           >
             Preview
@@ -664,10 +804,28 @@ export default function EditorWorkspace() {
           <button
             type="button"
             onClick={() => setExportOpen(true)}
+            aria-label="Export packaging design"
             className="px-4 py-2 rounded-[12px] bg-accent text-white text-sm font-semibold hover:opacity-90 transition cursor-pointer"
           >
             Export
           </button>
+          <button
+            type="button"
+            onClick={handleSaveProject}
+            disabled={saving}
+            aria-label={saving ? "Saving project" : "Save project"}
+            className="px-4 py-2 rounded-[12px] bg-primary text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition cursor-pointer"
+          >
+            {saving ? "Saving…" : "Save project"}
+          </button>
+          {user ? (
+            <>
+              <Link href="/projects" className="px-3 py-2 rounded-[12px] bg-panel text-primary text-sm font-semibold">Projects</Link>
+              <button type="button" onClick={handleLogout} className="px-3 py-2 rounded-[12px] bg-white border border-primary/15 text-primary text-sm font-semibold">Log out</button>
+            </>
+          ) : (
+            <Link href="/login" className="px-3 py-2 rounded-[12px] bg-white border border-primary/15 text-primary text-sm font-semibold">Log in</Link>
+          )}
         </div>
       </header>
 
@@ -1168,6 +1326,8 @@ export default function EditorWorkspace() {
                   type="button"
                   onClick={() => setToolMode("select")}
                   title="Select & Move (V)"
+                  aria-label="Select and move tool"
+                  aria-pressed={toolMode === "select"}
                   className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition cursor-pointer ${
                     toolMode === "select"
                       ? "bg-primary text-white"
@@ -1180,6 +1340,8 @@ export default function EditorWorkspace() {
                   type="button"
                   onClick={() => setToolMode("hand")}
                   title="Hand / Pan Tool (H or hold Spacebar)"
+                  aria-label="Pan canvas tool"
+                  aria-pressed={toolMode === "hand"}
                   className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition cursor-pointer ${
                     toolMode === "hand"
                       ? "bg-primary text-white"
@@ -1192,6 +1354,8 @@ export default function EditorWorkspace() {
                   type="button"
                   onClick={() => setToolMode("zoom")}
                   title="Zoom Tool (Z — click to zoom in, Alt+click to zoom out)"
+                  aria-label="Zoom canvas tool"
+                  aria-pressed={toolMode === "zoom"}
                   className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition cursor-pointer ${
                     toolMode === "zoom"
                       ? "bg-primary text-white"
@@ -1236,7 +1400,7 @@ export default function EditorWorkspace() {
                 />
                 Texture
               </label>
-              <span className="hidden xl:inline text-xs text-ink/70 ml-1 truncate max-w-[180px]">
+              <span aria-live="polite" className="hidden xl:inline text-xs text-ink/70 ml-1 truncate max-w-[180px]">
                 {statusMsg || "Ready"}
               </span>
             </div>
@@ -1272,8 +1436,9 @@ export default function EditorWorkspace() {
           </div>
 
           {errorMsg && (
-            <div className="w-full rounded-[12px] bg-error/10 border border-error/30 text-error px-4 py-2.5 text-sm">
-              {errorMsg}
+            <div role="alert" className="flex w-full items-start justify-between gap-3 rounded-[12px] border border-error/30 bg-error/10 px-4 py-2.5 text-sm text-error">
+              <span>{errorMsg}</span>
+              <button type="button" onClick={() => setErrorMsg(null)} className="shrink-0 font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" aria-label="Dismiss error">Dismiss</button>
             </div>
           )}
 

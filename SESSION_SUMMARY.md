@@ -54,15 +54,17 @@
   - Measured `titleObj`'s real bottom Y to size and center the hero product strictly between the title and footer (fixing overlap when brand/title wrap to 2 lines).
   - Contained `Hero Glow` inside the front hero slot and replaced the blunt solid `Front Footer Band` with a feathered top linear gradient (`coords: { x1: 0, y1: 0, x2: 0, y2: footerBandH }`) so the front panel melts smoothly into the footer with no hard cut line.
 
+- **Stage 1D, Stage 3 & Phase 6 Merge (`origin/main` `09c7e36` + local WIP `e87cb24`):**
+  - Integrated Stage 1D (`300 DPI Hybrid PDF Export`), Stage 3 Part A & B (`tuck-top-api.svg`, `bottomFlap` panel detection, 5 mm safe zones, `"Show guides"`, no-truncation text, text orientation controls, `runPreflight` readiness checks), and Front-First layout variety (`ChooseFrontModal`, `lib/layouts/`, `lib/patterns.js`, `lib/effects.js`, `lib/ornaments.js`).
+  - Merged cleanly with GitHub's Phase 6 & Security updates: Supabase auth + Google OAuth (`/login`, `/signup`, `/projects`, `Save project`, `getCanvasJSON` / `loadCanvasJSON` + `getProjectJSON` / `loadProjectJSON`), `lib/security/request.js` API guards (`requireApiUser`, `rateLimit`, `rejectOversizedRequest`, `safeText`), CSP headers in `next.config.mjs`, shared UI primitives, ARIA accessibility states, and `fabric@7.4.0`.
+
 ---
 
 ## Verified Status
-- `npm run build`: **PASS** (exit code `0`)
-- Hero Product Image (`gpt-image-2.5-flare`, `low` quality, zero overlap, smooth footer fade on `/editor`): **PASS** (verified live in browser)
-- Stage 1C Color Control + Live Browser Check (`/create`, `/editor`, `PNG (3x HD)` export, Mock Mode): **PASS**
-- Die-Cut API (`POST /api/diecut`, real mode): **PASS** (live SVG + `.cache/diecuts/` cache)
-- AI Artwork API (`POST /api/ai`, sample mode, no limit): **PASS**
-- Browser UI test (`/editor`): **PASS** (canvas, AI background, text, custom die-cut, preview modal)
+- `npm run build`: **PASS** (exit code `0`, all 13 routes compiled after final merge edit)
+- Merged Live Browser Verification (`/`, `/login`, `/signup`, `/editor` with Fabric `7.4.0`, `"Show guides"`, `Edit Mode` orientation controls, `Save project` auth check, `Export` Preflight modal, and `/api/ai` `401 Authentication required.` guard): **PASS** (zero JS/Fabric console errors)
+- Note: `.env.local` still needs `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (see `.env.example`) for live login, saving, and authenticated `/api/*` calls.
 
 ## Next Step (When Ready)
-- **Phase 6:** Add Supabase authentication (`/signup`, `/login`, `/projects`) and Save/Load projects.
+- Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to `.env.local` to test signed-in AI generation & project save/load end-to-end.
+- Expand `SIDE_STYLES` and `BACK_STYLES` in `lib/layouts/chooseLayoutSpec.js` (V3 Sides & Back).

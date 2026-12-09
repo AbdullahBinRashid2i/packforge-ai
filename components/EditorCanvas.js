@@ -1657,6 +1657,35 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       });
     },
 
+    getCanvasJSON() {
+      const canvas = fabricRef.current;
+      if (!canvas) return null;
+      return canvas.toObject(CUSTOM_PROPS);
+    },
+
+    async loadCanvasJSON(snapshot) {
+      const canvas = fabricRef.current;
+      if (!canvas || !snapshot) return false;
+
+      isRestoringRef.current = true;
+      await canvas.loadFromJSON(snapshot);
+      keepDieCutOnTop(canvas);
+      drawGuidesOverlay(canvas, showGuidesRef.current);
+      canvas.discardActiveObject();
+      canvas.renderAll();
+      isRestoringRef.current = false;
+
+      const boxBg = canvas.getObjects().find((obj) => obj.isBoxBg === true);
+      const restoredColor = readFillRecursive(boxBg);
+      boxBgColorRef.current = restoredColor;
+      onBoxBgChange?.(restoredColor);
+
+      syncLayers(canvas);
+      syncSelection(canvas);
+      saveHistory(canvas);
+      return true;
+    },
+
     exportDataURL(includeDieCut = true, multiplier = 3) {
       const canvas = fabricRef.current;
       if (!canvas) return null;
