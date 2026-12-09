@@ -133,6 +133,47 @@ export default function LayersPanel({
               </button>
             </div>
 
+            {/* A5: Text Orientation (0, 90, 180 + Flip 180 for flaps) */}
+            <div className="border-t border-primary/10 pt-2.5 space-y-1.5">
+              <div className="text-[11px] font-semibold text-primary">
+                Orientation
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[0, 90, 180].map((deg) => (
+                  <button
+                    key={deg}
+                    type="button"
+                    onClick={() => onUpdateProp("angle", deg)}
+                    className={`px-2.5 py-1 rounded-[10px] text-[11px] font-semibold border cursor-pointer ${
+                      Math.round(((selectedItem.angle || 0) % 360 + 360) % 360) === deg
+                        ? "bg-primary text-white border-primary"
+                        : "bg-bg text-ink border-primary/15 hover:border-primary"
+                    }`}
+                  >
+                    {deg}&deg;
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateProp(
+                      "angle",
+                      ((Math.round(selectedItem.angle || 0) + 180) % 360 + 360) % 360
+                    )
+                  }
+                  className="px-2.5 py-1 rounded-[10px] text-[11px] font-semibold bg-accent/15 text-primary border border-accent/30 hover:bg-accent hover:text-white cursor-pointer"
+                >
+                  Flip 180&deg;
+                </button>
+              </div>
+              {(/flap/i.test(selectedItem.layerName || "") ||
+                Math.round(((selectedItem.angle || 0) % 360 + 360) % 360) === 180) && (
+                <p className="text-[10px] text-ink/65 leading-snug">
+                  Tip: Top flap text is upside-down (180&deg;) by default so it reads right-side up when the box is closed.
+                </p>
+              )}
+            </div>
+
             {/* Photoshop-style Text Effects: Shadow/Glow, Stroke, Gradient, Spacing, Skew */}
             <div className="border-t border-primary/10 pt-3 space-y-2.5">
               <div className="text-[11px] font-semibold text-primary">

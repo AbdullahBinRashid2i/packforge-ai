@@ -14,6 +14,9 @@ export async function POST(request) {
       customEnhancedPrompt = "",
       hasUserLogo = false,
       hasUserProduct = false,
+      seed = null,
+      panelAspects = null,
+      previousLayoutSpec = null,
     } = body || {};
 
     if (action === "vector") {
@@ -41,6 +44,9 @@ export async function POST(request) {
       customEnhancedPrompt,
       hasUserLogo,
       hasUserProduct,
+      seed,
+      panelAspects,
+      previousLayoutSpec,
     });
 
     if (!result.ok) {

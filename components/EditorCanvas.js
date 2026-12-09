@@ -14,6 +14,24 @@ import {
   getSvgUnitScale,
 } from "../lib/dieCutMask";
 import { getFontPairing } from "../lib/fonts";
+import { mulberry32 } from "../lib/random";
+import { FRONT_REGISTRY } from "../lib/layouts/front";
+import { SIDE_REGISTRY } from "../lib/layouts/sides";
+import { BACK_REGISTRY, drawTopFlap } from "../lib/layouts/back";
+import { chooseLayoutSpec } from "../lib/layouts/chooseLayoutSpec";
+import { applyLightingFiltersToImage } from "../lib/layouts/lighting";
+import { createPatternLayer } from "../lib/patterns";
+import {
+  createPanelCenterGlow,
+  createPaperGrainLayer,
+} from "../lib/effects";
+import {
+  makeId,
+  getContrastRatio,
+  resolveFontFamily,
+  loadCanvasFonts,
+  getPanelSafeRect,
+} from "../lib/layouts/helpers";
 
 const CANVAS_WIDTH = 800;
 const CANVAS_HEIGHT = 600;
@@ -27,6 +45,13 @@ const CUSTOM_PROPS = [
   "isBoxBg",
   "isAiLayer",
   "isHeroProduct",
+  "isPatternLayer",
+  "isEffectLayer",
+  "isOrnamentLayer",
+  "isTextureLayer",
+  "isBackgroundBand",
+  "globalCompositeOperation",
+  "excludeFromExport",
   "fontLabel",
   "stroke",
   "strokeWidth",
@@ -50,30 +75,7 @@ const CUSTOM_PROPS = [
   "hasBorders",
 ];
 
-// Apply non-destructive Fabric lighting & color-match filters to a product/logo image
-function applyLightingFiltersToImage(imgObj, lighting = {}) {
-  if (!imgObj || imgObj.type !== "image") return;
-  const b = Number(lighting.brightness || 0);
-  const c = Number(lighting.contrast || 0);
-  const s = Number(lighting.saturation || 0);
-  const h = Number(lighting.hue || 0);
-
-  const filters = [];
-  if (b !== 0) filters.push(new fabric.filters.Brightness({ brightness: b }));
-  if (c !== 0) filters.push(new fabric.filters.Contrast({ contrast: c }));
-  if (s !== 0) filters.push(new fabric.filters.Saturation({ saturation: s }));
-  if (h !== 0) filters.push(new fabric.filters.HueRotation({ rotation: h }));
-
-  imgObj.set({
-    lightingBrightness: b,
-    lightingContrast: c,
-    lightingSaturation: s,
-    lightingHue: h,
-  });
-  imgObj.filters = filters;
-  imgObj.applyFilters();
-}
-
+// Helper to recursively apply solid fill to SVG group backgrounds
 function applyFillRecursive(obj, color) {
   if (!obj) return;
   if (typeof obj.getObjects === "function") {
@@ -92,139 +94,15 @@ function readFillRecursive(obj) {
   return typeof obj.fill === "string" ? obj.fill : "#FFFFFF";
 }
 
-function getLuminance(hex) {
-  if (typeof hex !== "string") return 0.5;
-  const clean = hex.replace("#", "").trim();
-  if (clean.length !== 6) return 0.5;
-  const rgb = [0, 2, 4].map((i) => {
-    const c = parseInt(clean.slice(i, i + 2), 16) / 255;
-    if (Number.isNaN(c)) return 0.5;
-    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
-  });
-  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-}
-
-function getContrastRatio(hex1, hex2) {
-  const l1 = getLuminance(hex1);
-  const l2 = getLuminance(hex2);
-  const bright = Math.max(l1, l2);
-  const dark = Math.min(l1, l2);
-  return (bright + 0.05) / (dark + 0.05);
-}
-
-function pickTextColor(
-  bgHex,
-  cream = "#FFFDF8",
-  ink = "#1B1B1B",
-  minRatio = 4.5
-) {
-  const candidates = [cream, ink];
-  let best = cream;
-  let bestRatio = -1;
-  for (const c of candidates) {
-    const ratio = getContrastRatio(c, bgHex);
-    if (ratio > bestRatio) {
-      bestRatio = ratio;
-      best = c;
-    }
-  }
-  if (bestRatio >= minRatio) return best;
-
-  for (const fallback of ["#FFFFFF", "#111111", "#000000"]) {
-    const ratio = getContrastRatio(fallback, bgHex);
-    if (ratio > bestRatio) {
-      bestRatio = ratio;
-      best = fallback;
-    }
-  }
-  return best;
-}
-
-function ensureContrast(
-  fg,
-  bg,
-  minRatio = 4.5,
-  cream = "#FFFDF8",
-  ink = "#1B1B1B"
-) {
-  if (getContrastRatio(fg, bg) >= minRatio) return fg;
-  return pickTextColor(bg, cream, ink, minRatio);
-}
-
-function hexToRgba(hex, alpha = 1) {
-  const clean = (hex || "#D9A93A").replace("#", "").trim();
-  if (clean.length !== 6) return `rgba(217, 169, 58, ${alpha})`;
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-function lightenHex(hex, amount = 0.35) {
-  const clean = (hex || "#D9A93A").replace("#", "").trim();
-  if (clean.length !== 6) return "#FFF3B8";
-  const parts = [0, 2, 4].map((i) => {
-    const val = parseInt(clean.slice(i, i + 2), 16);
-    const next = Math.min(255, Math.round(val + (255 - val) * amount));
-    return next.toString(16).padStart(2, "0");
-  });
-  return `#${parts.join("")}`;
-}
-
-function makeId() {
-  return `layer_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
-// Resolve next/font CSS variable names so Fabric renders all Google Fonts accurately
-function resolveFontFamily(label) {
-  if (typeof window === "undefined") return label;
-  const styles = getComputedStyle(document.documentElement);
-  const varMap = {
-    Poppins: "--font-poppins",
-    Inter: "--font-inter",
-    "Playfair Display": "--font-playfair",
-    "Abril Fatface": "--font-abril",
-    "Great Vibes": "--font-great-vibes",
-    "Bebas Neue": "--font-bebas",
-  };
-  const cssVar = varMap[label];
-  if (cssVar) {
-    const val = styles.getPropertyValue(cssVar).trim();
-    if (val) return val;
-  }
-  return label;
-}
-
-async function loadCanvasFonts(pairing) {
-  if (typeof document === "undefined" || !document.fonts) return;
-  const labels = Array.from(
-    new Set([pairing.brand, pairing.title, pairing.body, "Poppins", "Inter"])
-  );
-  await Promise.all(
-    labels.map(async (label) => {
-      const fam = resolveFontFamily(label);
-      const firstFam = fam.split(",")[0].trim();
-      try {
-        await document.fonts.load(`48px ${firstFam}`);
-        await document.fonts.load(`700 24px ${firstFam}`);
-      } catch {
-        // Ignore font load errors for system fonts
-      }
-    })
-  );
-  try {
-    await document.fonts.ready;
-  } catch {
-    // Ignore
-  }
-}
-
 // Client-only Fabric.js canvas component (must be loaded with ssr: false)
 const EditorCanvas = forwardRef(function EditorCanvas(
   {
     selectedShape,
     zoom,
     toolMode = "select",
+    showGuides = false,
+    showTexture = true,
+    flatDimensions = null,
     onZoomChange,
     onShapeLoaded,
     onError,
@@ -242,9 +120,24 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   const maskTemplateRef = useRef(null);
   const dieCutMetaRef = useRef(null);
   const lastDesignPackRef = useRef(null);
+  const lastLayoutSpecRef = useRef(null);
+  const lastSeedRef = useRef(null);
+  const lastFixedFactsRef = useRef(null);
+  const lastShapeRef = useRef(selectedShape);
   const lastUserAssetsRef = useRef(null);
   const toolModeRef = useRef(toolMode);
   const isSpaceHeldRef = useRef(false);
+  const showGuidesRef = useRef(showGuides);
+  const showTextureRef = useRef(showTexture);
+  const flatDimensionsRef = useRef(flatDimensions);
+
+  useEffect(() => {
+    lastShapeRef.current = selectedShape;
+  }, [selectedShape]);
+
+  useEffect(() => {
+    flatDimensionsRef.current = flatDimensions;
+  }, [flatDimensions]);
 
   useEffect(() => {
     toolModeRef.current = toolMode;
@@ -413,688 +306,162 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       const rightSide = mapPanel(meta?.panels?.rightSide);
       const topFlap = mapPanel(meta?.panels?.topFlap);
 
-      const addVectorRect = async ({
-        layerName,
-        x,
-        y,
-        w,
-        h,
-        fill,
-        stroke = null,
-        strokeWidth = 0,
-        rx = 0,
-        opacity = 1,
-        angle = 0,
-      }) => {
-        const rect = new fabric.Rect({
-          id: makeId(),
-          layerName,
-          isAiLayer: true,
-          left: x,
-          top: y,
-          originX: "center",
-          originY: "center",
-          width: w,
-          height: h,
-          rx,
-          ry: rx,
-          fill,
-          stroke,
-          strokeWidth,
-          opacity,
-          angle,
-          clipPath: await createDieCutClipPath(),
-          locked: false,
-        });
-        canvas.add(rect);
-      };
+      const dieCutObj = canvas.getObjects().find((obj) => obj.isDieCut === true);
+      const flatW = flatDimensionsRef.current?.width || 313;
+      const pxPerMm = (dieCutObj ? dieCutObj.getScaledWidth() : CANVAS_WIDTH) / flatW;
+      const insetPx = Math.min(18, Math.max(6, Math.round(5 * pxPerMm)));
 
-      const addVectorLine = async ({
-        layerName,
-        x1,
-        y1,
-        x2,
-        y2,
-        stroke,
-        strokeWidth = 1,
-      }) => {
-        const line = new fabric.Line([x1, y1, x2, y2], {
-          id: makeId(),
-          layerName,
-          isAiLayer: true,
-          stroke,
-          strokeWidth,
-          clipPath: await createDieCutClipPath(),
-          locked: false,
-        });
-        canvas.add(line);
-      };
+      const frontSafe = getPanelSafeRect(front, insetPx);
+      const backSafe = getPanelSafeRect(back, insetPx);
+      const leftSafe = getPanelSafeRect(leftSide, insetPx);
+      const rightSafe = getPanelSafeRect(rightSide, insetPx);
+      const topFlapSafe = getPanelSafeRect(topFlap, Math.min(insetPx, 8));
 
-      // Textbox helper: minimum font size 9, wraps cleanly or truncates with "..."
-      const addPanelText = async (
-        rawText,
-        {
-          layerName,
-          x,
-          y,
-          maxW,
-          fontSize,
-          fontLabel,
-          fill,
-          fontWeight = "normal",
-          angle = 0,
-          originX = "center",
-          textAlign = "center",
-          charSpacing = 0,
-          lineHeight = 1.15,
-          maxLines = 2,
-          shadow = null,
-          stroke = null,
-          strokeWidth = 0,
-        }
-      ) => {
-        if (!rawText) return null;
-        let textStr = String(rawText).trim();
-        let currentSize = Math.max(9, Math.round(fontSize));
-        const boxWidth = Math.max(40, maxW || 160);
-
-        const tObj = new fabric.Textbox(textStr, {
-          id: makeId(),
-          layerName,
-          isAiLayer: true,
-          left: x,
-          top: y,
-          width: boxWidth,
-          originX,
-          originY: "center",
-          fontFamily: resolveFontFamily(fontLabel),
-          fontLabel,
-          fontSize: currentSize,
-          fill,
-          fontWeight,
-          textAlign,
-          charSpacing,
-          lineHeight,
-          angle,
-          shadow,
-          stroke,
-          strokeWidth,
-          paintFirst: "stroke",
-          clipPath: await createDieCutClipPath(),
-          locked: false,
-        });
-
-        while (
-          (tObj.textLines.length > maxLines || tObj.width > boxWidth + 2) &&
-          currentSize > 9
-        ) {
-          currentSize -= 1;
-          tObj.set("fontSize", currentSize);
-        }
-
-        if (tObj.textLines.length > maxLines && textStr.length > 10) {
-          let trimmed = textStr;
-          while (trimmed.length > 6 && tObj.textLines.length > maxLines) {
-            trimmed = trimmed.slice(0, -2).trim();
-            tObj.set("text", `${trimmed}...`);
-          }
-        }
-
-        canvas.add(tObj);
-        return tObj;
-      };
-
-      // =========================================================================
-      // 4. FRONT PANEL — Dominant color + Gold Foil Wordmark + Loose Tilted Hero
-      // =========================================================================
-      const frontTopY = front.cy - front.h / 2;
-      const footerH = front.h * 0.13;
-      const frontTextColor = ensureContrast(cream, dominant, 4.5, cream, ink);
-
-      // Optional user-uploaded logo placed small near top as a tag
-      let brandTopOffset = 0.16;
-      if (assets.logoDataUrl && activeLogoUrl) {
-        const logoImg = await fabric.FabricImage.fromURL(activeLogoUrl);
-        const maxLogoW = Math.min(front.w * 0.24, front.h * 0.11);
-        const lScale = Math.min(
-          maxLogoW / (logoImg.width || maxLogoW),
-          maxLogoW / (logoImg.height || maxLogoW)
+      const seed = Number(designPack.seed) || 1;
+      const layoutSpec =
+        designPack.layoutSpec ||
+        chooseLayoutSpec(
+          plan?.style || "Modern",
+          { frontAspect: front.w / (front.h || 1) },
+          seed
         );
-        logoImg.scale(lScale);
-        logoImg.set({
-          id: makeId(),
-          layerName: "User Brand Logo",
-          isAiLayer: true,
-          left: front.cx,
-          top: frontTopY + front.h * 0.085,
-          originX: "center",
-          originY: "center",
-          clipPath: await createDieCutClipPath(),
-          locked: false,
-        });
-        canvas.add(logoImg);
-        brandTopOffset = 0.22;
-      }
+      lastSeedRef.current = seed;
+      lastLayoutSpecRef.current = layoutSpec;
 
-      // Brand Wordmark (Textbox, display/script font, 5-stop foil gradient on dark boxes or crisp contrast-safe solid on light/warm boxes)
-      const isMinimal = plan?.style === "Minimal";
-      const isLightOrWarmBg = getLuminance(dominant) > 0.18;
-      const useGradientWordmark =
-        !isMinimal &&
-        !isLightOrWarmBg &&
-        getContrastRatio(accent, dominant) >= 4.0;
-      const brandFallbackFill = ensureContrast(
-        isLightOrWarmBg ? accentDark : accent,
+      const rng = mulberry32(seed);
+      const palette = {
         dominant,
-        4.5,
+        dominantDark,
+        dominantLight,
+        accent,
+        accentDark,
         cream,
-        ink
-      );
-      const accentLighter = lightenHex(accent, 0.42);
-      const brandShadow =
-        isMinimal || isLightOrWarmBg
-          ? null
-          : new fabric.Shadow({
-              color: "rgba(0,0,0,0.45)",
-              blur: 6,
-              offsetX: 2,
-              offsetY: 3,
-            });
-
-      const brandObj = await addPanelText(plan?.brandName || "Craft Studio", {
-        layerName: `Brand: ${plan?.brandName || "Wordmark"}`,
-        x: front.cx,
-        y: frontTopY + front.h * brandTopOffset,
-        maxW: front.w * 0.85,
-        fontSize: Math.max(18, Math.round(front.w * 0.2)),
-        fontLabel: pairing.brand,
-        fill: useGradientWordmark ? accent : brandFallbackFill,
-        fontWeight: pairing.brand === "Playfair Display" ? "bold" : "normal",
-        maxLines: 2,
-        lineHeight: 1.05,
-        shadow: brandShadow,
-        stroke: useGradientWordmark ? accentDark : null,
-        strokeWidth: useGradientWordmark ? 0.8 : 0,
-      });
-
-      if (brandObj && useGradientWordmark) {
-        const bh = Math.max(24, brandObj.height || 40);
-        brandObj.set(
-          "fill",
-          new fabric.Gradient({
-            type: "linear",
-            coords: { x1: 0, y1: -bh / 2, x2: 0, y2: bh / 2 },
-            colorStops: [
-              { offset: 0, color: accentLighter },
-              { offset: 0.25, color: accent },
-              { offset: 0.5, color: accentDark },
-              { offset: 0.75, color: accent },
-              { offset: 1, color: accentLighter },
-            ],
-          })
-        );
-      }
-
-      // Product Name under Wordmark + thin accent lines on both sides
-      const brandBottomY = brandObj
-        ? brandObj.top + (brandObj.height || 24) / 2
-        : frontTopY + front.h * 0.24;
-      const titleY = Math.min(
-        frontTopY + front.h * 0.36,
-        brandBottomY + Math.max(14, front.h * 0.055)
-      );
-
-      const titleObj = await addPanelText(plan?.productName, {
-        layerName: `Title: ${plan?.productName}`,
-        x: front.cx,
-        y: titleY,
-        maxW: front.w * 0.72,
-        fontSize: Math.max(10, Math.round(front.w * 0.095)),
-        fontLabel: pairing.title,
-        fill: frontTextColor,
-        fontWeight: "bold",
-        charSpacing: 60,
-        maxLines: 2,
-      });
-
-      const lineSpan = front.w * 0.12;
-      await addVectorLine({
-        layerName: "Title Accent Left",
-        x1: front.cx - front.w * 0.44,
-        y1: titleY,
-        x2: front.cx - front.w * 0.44 + lineSpan,
-        y2: titleY,
-        stroke: accent,
-        strokeWidth: 1.5,
-      });
-      await addVectorLine({
-        layerName: "Title Accent Right",
-        x1: front.cx + front.w * 0.44 - lineSpan,
-        y1: titleY,
-        x2: front.cx + front.w * 0.44,
-        y2: titleY,
-        stroke: accent,
-        strokeWidth: 1.5,
-      });
-
-      // Dynamic Hero Safe Slot: strictly below Title and above Footer (zero text overlap)
-      const titleBottomY = titleObj
-        ? titleObj.top + (titleObj.height || 18) / 2
-        : titleY + 14;
-      const footerTopY = front.cy + front.h / 2 - footerH;
-      const heroSlotTop = titleBottomY + Math.max(10, front.h * 0.032);
-      const heroSlotBottom = footerTopY - Math.max(10, front.h * 0.03);
-      const availHeroH = Math.max(44, heroSlotBottom - heroSlotTop);
-      const heroCenterY = heroSlotTop + availHeroH / 2;
-      const heroTargetW = front.w * 0.84;
-
-      // Subtle Hero Glow contained inside the safe slot so edges never clip harshly against folds/footer
-      const heroGlowRadius = Math.min(front.w * 0.44, availHeroH * 0.58);
-      const glowMaxAlpha = isLightOrWarmBg ? 0.16 : 0.3;
-      const heroGlow = new fabric.Circle({
-        id: makeId(),
-        layerName: "Hero Glow",
-        isAiLayer: true,
-        left: front.cx,
-        top: heroCenterY,
-        originX: "center",
-        originY: "center",
-        radius: heroGlowRadius,
-        fill: new fabric.Gradient({
-          type: "radial",
-          coords: {
-            r1: 0,
-            r2: heroGlowRadius,
-            x1: heroGlowRadius,
-            y1: heroGlowRadius,
-            x2: heroGlowRadius,
-            y2: heroGlowRadius,
-          },
-          colorStops: [
-            { offset: 0, color: hexToRgba(accent, glowMaxAlpha) },
-            { offset: 0.58, color: hexToRgba(accent, glowMaxAlpha * 0.3) },
-            { offset: 1, color: hexToRgba(accent, 0) },
-          ],
-        }),
-        clipPath: await createDieCutClipPath(),
-        locked: false,
-      });
-      canvas.add(heroGlow);
-
-      // Loose tilted Hero Product fit strictly inside [heroSlotTop, heroSlotBottom]
-      if (activeHeroUrl) {
-        const heroImg = await fabric.FabricImage.fromURL(activeHeroUrl);
-        const hScale = Math.min(
-          heroTargetW / (heroImg.width || heroTargetW),
-          availHeroH / (heroImg.height || availHeroH)
-        );
-        heroImg.scale(hScale);
-        const heroClip = new fabric.Rect({
-          left: front.cx,
-          top: boxCY,
-          width: front.w + 4,
-          height: boxH + 4,
-          originX: "center",
-          originY: "center",
-          absolutePositioned: true,
-        });
-        heroImg.set({
-          id: makeId(),
-          layerName: assets.productDataUrl
-            ? "User Product Photo"
-            : `AI Product: ${plan?.productName || "Hero"}`,
-          isAiLayer: true,
-          isHeroProduct: true,
-          left: front.cx,
-          top: heroCenterY,
-          originX: "center",
-          originY: "center",
-          angle: -5,
-          shadow: new fabric.Shadow({
-            color: isLightOrWarmBg ? "rgba(0, 0, 0, 0.24)" : "rgba(0, 0, 0, 0.45)",
-            blur: isLightOrWarmBg ? 16 : 24,
-            offsetX: 0,
-            offsetY: isLightOrWarmBg ? 6 : 12,
-          }),
-          clipPath: heroClip,
-          locked: false,
-        });
-        if (assets.lighting) {
-          applyLightingFiltersToImage(heroImg, assets.lighting);
-        }
-        canvas.add(heroImg);
-      }
-
-      // Front Footer Band with soft vertical top feather (no hard horizontal cut edge)
-      const footerY = front.cy + front.h / 2 - footerH / 2;
-      const footerFadeH = Math.max(20, footerH * 0.6);
-      const footerBandH = footerH + footerFadeH;
-      const footerTagColor = ensureContrast(cream, dominantDark, 4.5, cream, ink);
-      const footerNetColor = ensureContrast(accent, dominantDark, 4.5, cream, ink);
-
-      const footerBandRect = new fabric.Rect({
-        id: makeId(),
-        layerName: "Front Footer Band",
-        isAiLayer: true,
-        left: front.cx,
-        top: front.cy + front.h / 2 - footerBandH / 2,
-        originX: "center",
-        originY: "center",
-        width: front.w,
-        height: footerBandH,
-        fill: new fabric.Gradient({
-          type: "linear",
-          coords: { x1: 0, y1: 0, x2: 0, y2: footerBandH },
-          colorStops: [
-            { offset: 0, color: hexToRgba(dominantDark, 0) },
-            { offset: 0.45, color: hexToRgba(dominantDark, 0.85) },
-            { offset: 0.7, color: dominantDark },
-            { offset: 1, color: dominantDark },
-          ],
-        }),
-        clipPath: await createDieCutClipPath(),
-        locked: false,
-      });
-      canvas.add(footerBandRect);
-      await addPanelText(plan?.tagline, {
-        layerName: "Front: Tagline",
-        x: front.cx,
-        y: footerY - footerH * 0.17,
-        maxW: front.w * 0.88,
-        fontSize: Math.max(9, Math.round(front.w * 0.068)),
-        fontLabel: pairing.body,
-        fill: footerTagColor,
-        maxLines: 1,
-      });
-      await addPanelText((plan?.netWeight || "NET WT 250g").toUpperCase(), {
-        layerName: "Front: Net Weight",
-        x: front.cx,
-        y: footerY + footerH * 0.24,
-        maxW: front.w * 0.82,
-        fontSize: Math.max(9, Math.round(front.w * 0.058)),
-        fontLabel: "Poppins",
-        fill: footerNetColor,
-        fontWeight: "bold",
-        charSpacing: 80,
-        maxLines: 1,
-      });
-
-      // =========================================================================
-      // 5. LEFT & RIGHT SIDE PANELS — dominantDark + accent text & stripe
-      // =========================================================================
-      const sideTextColor = ensureContrast(accent, dominantDark, 4.5, cream, ink);
-      const renderSidePanel = async (side, dir, label) => {
-        if (!side || side.w < 22) return;
-        await addVectorRect({
-          layerName: `${label} Band`,
-          x: side.cx,
-          y: side.cy,
-          w: side.w,
-          h: side.h,
-          fill: dominantDark,
-          opacity: 0.96,
-        });
-        await addVectorRect({
-          layerName: `${label} Accent Stripe`,
-          x: side.cx + (dir === -1 ? side.w * 0.36 : -side.w * 0.36),
-          y: side.cy,
-          w: 2,
-          h: side.h * 0.86,
-          fill: accent,
-        });
-        await addPanelText((plan?.sideText || plan?.brandName || "").toUpperCase(), {
-          layerName: `${label} Text`,
-          x: side.cx,
-          y: side.cy,
-          maxW: side.h * 0.8,
-          fontSize: Math.max(9, Math.round(side.w * 0.22)),
-          fontLabel: pairing.title,
-          fill: sideTextColor,
-          fontWeight: "bold",
-          angle: dir * 90,
-          charSpacing: 60,
-          maxLines: 1,
-        });
+        ink,
       };
+      const fixedFacts = lastFixedFactsRef.current || null;
+      const mergedAssets = {
+        ...assets,
+        heroUrl: assets.productDataUrl || heroUrl,
+        logoUrl: assets.logoDataUrl || logoUrl,
+      };
+      const boxRect = { cx: boxCX, cy: boxCY, w: boxW, h: boxH };
+      const patternId = layoutSpec.patternId || "lattice";
 
-      await renderSidePanel(leftSide, -1, "Left Side");
-      await renderSidePanel(rightSide, 1, "Right Side");
-
-      // =========================================================================
-      // 6. BACK PANEL — Cream Rounded Info Card + Dynamic Table Below Measured Body
-      // =========================================================================
-      if (back && back.w >= 65) {
-        const backTop = back.cy - back.h / 2;
-        const cardW = back.w * 0.88;
-        const cardH = back.h * 0.86;
-        const cardTop = backTop + back.h * 0.07;
-        const padX = cardW * 0.08;
-        const innerW = cardW - padX * 2;
-        const leftEdge = back.cx - innerW / 2;
-        const rightEdge = back.cx + innerW / 2;
-
-        const cardInk = ensureContrast(ink, cream, 4.5, cream, ink);
-        const cardTitleColor = ensureContrast(dominantDark, cream, 4.5, cream, ink);
-
-        // Cream rounded info card (NOT covering the whole panel)
-        await addVectorRect({
-          layerName: "Back Info Card",
-          x: back.cx,
-          y: cardTop + cardH / 2,
-          w: cardW,
-          h: cardH,
-          fill: cream,
-          opacity: 0.95,
-          rx: 6,
-        });
-
-        const headlineObj = await addPanelText(
-          plan?.backHeadline || "Crafted With Care",
-          {
-            layerName: "Back: Headline",
-            x: back.cx,
-            y: cardTop + cardH * 0.09,
-            maxW: innerW,
-            fontSize: Math.max(10, Math.round(back.w * 0.09)),
-            fontLabel: pairing.title,
-            fill: cardTitleColor,
-            fontWeight: "bold",
-            maxLines: 1,
-          }
+      // Step V2: Soft radial glow (~20% strength) + code-made tone-on-tone vector pattern on each panel
+      for (const panel of [front, leftSide, rightSide, back]) {
+        if (!panel) continue;
+        const glow = createPanelCenterGlow(
+          panel,
+          palette,
+          await createDieCutClipPath(),
+          0.2
         );
+        if (glow) canvas.add(glow);
 
-        const headlineBottom = headlineObj
-          ? headlineObj.top + (headlineObj.height || 14) / 2
-          : cardTop + cardH * 0.15;
-
-        const bodyStartY = headlineBottom + 10;
-        const bodyObj = await addPanelText(plan?.backBody, {
-          layerName: "Back: Story",
-          x: back.cx,
-          y: bodyStartY,
-          maxW: innerW,
-          fontSize: Math.max(9, Math.round(back.w * 0.056)),
-          fontLabel: pairing.body,
-          fill: cardInk,
-          lineHeight: 1.25,
-          maxLines: 3,
-        });
-
-        // Position bodyObj so its top sits cleanly below headlineBottom, then measure real bottom
-        let measuredBodyBottom = bodyStartY + 18;
-        if (bodyObj) {
-          const bh = bodyObj.height || 24;
-          bodyObj.set("top", bodyStartY + bh / 2);
-          bodyObj.setCoords();
-          measuredBodyBottom = bodyStartY + bh;
-        }
-
-        // Vector Nutrition / Specifications Table placed below REAL measured bottom of backBody
-        const rows = Array.isArray(plan?.tableRows) ? plan.tableRows.slice(0, 4) : [];
-        const cardBottom = cardTop + cardH;
-        const backFootY = cardBottom - cardH * 0.09;
-        const tableTop = Math.min(measuredBodyBottom + 10, backFootY - 68);
-        const maxAvailTableH = Math.max(54, backFootY - cardH * 0.08 - tableTop);
-        const tableH = Math.min(cardH * 0.44, maxAvailTableH);
-        const headerRowH = tableH * 0.24;
-        const rowH = (tableH - headerRowH) / Math.max(rows.length, 1);
-
-        const tableHeaderText = ensureContrast(cream, dominantDark, 4.5, cream, ink);
-        const tableRowText = ensureContrast(ink, "#FFFFFF", 4.5, cream, ink);
-        const tableValColor = ensureContrast(dominantDark, "#FFFFFF", 4.5, cream, ink);
-
-        await addVectorRect({
-          layerName: "Back Table Frame",
-          x: back.cx,
-          y: tableTop + tableH / 2,
-          w: innerW,
-          h: tableH,
-          fill: "#FFFFFF",
-          stroke: dominantDark,
-          strokeWidth: 1,
-        });
-        await addVectorRect({
-          layerName: "Back Table Header",
-          x: back.cx,
-          y: tableTop + headerRowH / 2,
-          w: innerW,
-          h: headerRowH,
-          fill: dominantDark,
-        });
-        await addPanelText((plan?.tableTitle || "SPECIFICATIONS").toUpperCase(), {
-          layerName: "Back Table Title",
-          x: leftEdge + 5,
-          y: tableTop + headerRowH / 2,
-          maxW: innerW - 10,
-          fontSize: Math.max(9, Math.round(back.w * 0.06)),
-          fontLabel: "Poppins",
-          fill: tableHeaderText,
-          fontWeight: "bold",
-          originX: "left",
-          textAlign: "left",
-          charSpacing: 50,
-          maxLines: 1,
-        });
-
-        for (let rIdx = 0; rIdx < rows.length; rIdx++) {
-          const [label, val] = rows[rIdx];
-          const rowY = tableTop + headerRowH + rowH * rIdx + rowH / 2;
-          if (rIdx % 2 === 1) {
-            await addVectorRect({
-              layerName: `Table Row Bg ${rIdx + 1}`,
-              x: back.cx,
-              y: rowY,
-              w: innerW - 2,
-              h: rowH - 1,
-              fill: "#F3F5F4",
-            });
-          }
-          if (rIdx > 0) {
-            await addVectorLine({
-              layerName: `Table Divider ${rIdx}`,
-              x1: leftEdge,
-              y1: tableTop + headerRowH + rowH * rIdx,
-              x2: rightEdge,
-              y2: tableTop + headerRowH + rowH * rIdx,
-              stroke: "#D4DDD8",
-              strokeWidth: 0.75,
-            });
-          }
-          await addPanelText(label, {
-            layerName: `Table Label: ${label}`,
-            x: leftEdge + 5,
-            y: rowY,
-            maxW: innerW * 0.46,
-            fontSize: Math.max(9, Math.round(back.w * 0.048)),
-            fontLabel: pairing.body,
-            fill: tableRowText,
-            originX: "left",
-            textAlign: "left",
-            maxLines: 1,
-          });
-          await addPanelText(val, {
-            layerName: `Table Value: ${val}`,
-            x: rightEdge - 5,
-            y: rowY,
-            maxW: innerW * 0.44,
-            fontSize: Math.max(9, Math.round(back.w * 0.048)),
-            fontLabel: "Poppins",
-            fill: tableValColor,
-            fontWeight: "bold",
-            originX: "right",
-            textAlign: "right",
-            maxLines: 1,
-          });
-        }
-
-        // Bottom Back Footer inside card: Quality Badge + Vector Barcode
-        const badgeTextColor = ensureContrast(ink, accent, 4.5, cream, ink);
-        await addVectorRect({
-          layerName: "Back Badge Pill",
-          x: leftEdge + innerW * 0.28,
-          y: backFootY,
-          w: innerW * 0.52,
-          h: cardH * 0.085,
-          fill: accent,
-          rx: 4,
-        });
-        await addPanelText((plan?.badgeText || "QUALITY").toUpperCase(), {
-          layerName: "Back: Badge",
-          x: leftEdge + innerW * 0.28,
-          y: backFootY,
-          maxW: innerW * 0.46,
-          fontSize: Math.max(9, Math.round(back.w * 0.05)),
-          fontLabel: "Poppins",
-          fill: badgeTextColor,
-          fontWeight: "bold",
-          maxLines: 1,
-        });
-
-        // Vector barcode bars on bottom-right
-        const barAreaW = innerW * 0.34;
-        const barStartX = rightEdge - barAreaW;
-        const barPattern = [2, 1, 3, 1, 2, 2, 1, 3, 1, 2, 1, 2];
-        const barStep = barAreaW / barPattern.length;
-        for (let bIdx = 0; bIdx < barPattern.length; bIdx++) {
-          await addVectorRect({
-            layerName: `Barcode ${bIdx + 1}`,
-            x: barStartX + barStep * bIdx + barStep / 2,
-            y: backFootY,
-            w: Math.max(1, barPattern[bIdx] * (barStep * 0.32)),
-            h: cardH * 0.085,
-            fill: "#1B1B1B",
-          });
-        }
+        const pat = createPatternLayer(patternId, panel, palette, rng);
+        if (pat) canvas.add(pat);
+      }
+      if (topFlap) {
+        const flapGlow = createPanelCenterGlow(
+          topFlap,
+          palette,
+          await createDieCutClipPath(),
+          0.18
+        );
+        if (flapGlow) canvas.add(flapGlow);
       }
 
-      // =========================================================================
-      // 7. TOP TUCK FLAP — dominantDark band + centered inverted (180 deg) text
-      // =========================================================================
-      if (topFlap && topFlap.h >= 24) {
-        const flapTextColor = ensureContrast(cream, dominantDark, 4.5, cream, ink);
-        await addVectorRect({
-          layerName: "Top Flap Band",
-          x: topFlap.cx,
-          y: topFlap.cy,
-          w: topFlap.w * 0.92,
-          h: topFlap.h * 0.72,
-          fill: dominantDark,
-          rx: 4,
-        });
-        await addPanelText((plan?.flapText || plan?.brandName || "OPEN HERE").toUpperCase(), {
-          layerName: "Top Flap Text",
-          x: topFlap.cx,
-          y: topFlap.cy,
-          maxW: topFlap.w * 0.78,
-          fontSize: Math.max(9, Math.round(topFlap.h * 0.22)),
-          fontLabel: "Poppins",
-          fill: flapTextColor,
-          fontWeight: "bold",
-          angle: 180,
-          charSpacing: 80,
-          maxLines: 1,
-        });
-      }
+      // Dispatch Front, Sides, Back, and Top Flap to the layout registries
+      const frontDraw =
+        FRONT_REGISTRY[layoutSpec.frontArchetype] || FRONT_REGISTRY.heroCenter;
+      await frontDraw(canvas, {
+        panel: front,
+        safe: frontSafe,
+        palette,
+        fonts: pairing,
+        fixedFacts,
+        plan,
+        assets: mergedAssets,
+        layoutSpec,
+        rng,
+        clipFactory: createDieCutClipPath,
+        boxRect,
+      });
+
+      const leftDraw =
+        SIDE_REGISTRY[layoutSpec.sideStyleLeft] || SIDE_REGISTRY.stripeVertical;
+      await leftDraw(canvas, {
+        panel: leftSide,
+        safe: leftSafe,
+        dir: -1,
+        label: "Left Side",
+        palette,
+        fonts: pairing,
+        fixedFacts,
+        plan,
+        assets: mergedAssets,
+        layoutSpec,
+        rng,
+        clipFactory: createDieCutClipPath,
+        boxRect,
+      });
+
+      const rightDraw =
+        SIDE_REGISTRY[layoutSpec.sideStyleRight] || SIDE_REGISTRY.stripeVertical;
+      await rightDraw(canvas, {
+        panel: rightSide,
+        safe: rightSafe,
+        dir: 1,
+        label: "Right Side",
+        palette,
+        fonts: pairing,
+        fixedFacts,
+        plan,
+        assets: mergedAssets,
+        layoutSpec,
+        rng,
+        clipFactory: createDieCutClipPath,
+        boxRect,
+      });
+
+      const backDraw =
+        BACK_REGISTRY[layoutSpec.backStyle] || BACK_REGISTRY.centeredCard;
+      await backDraw(canvas, {
+        panel: back,
+        safe: backSafe,
+        palette,
+        fonts: pairing,
+        fixedFacts,
+        plan,
+        assets: mergedAssets,
+        layoutSpec,
+        rng,
+        clipFactory: createDieCutClipPath,
+        boxRect,
+      });
+
+      await drawTopFlap(canvas, {
+        panel: topFlap,
+        safe: topFlapSafe,
+        palette,
+        fonts: pairing,
+        fixedFacts,
+        plan,
+        assets: mergedAssets,
+        layoutSpec,
+        rng,
+        clipFactory: createDieCutClipPath,
+        boxRect,
+      });
+
+      // Step V2: Box-wide paper grain overlay (opacity 0.04 - 0.07, blend multiply)
+      const grainLayer = await createPaperGrainLayer(boxRect, {
+        rng,
+        clipPath: await createDieCutClipPath(),
+        seed,
+        visible: showTextureRef.current,
+      });
+      if (grainLayer) canvas.add(grainLayer);
 
       canvas.requestRenderAll();
     },
@@ -1106,24 +473,133 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   const historyIndexRef = useRef(-1);
   const isRestoringRef = useRef(false);
 
-  // Keep stacking order: box background at bottom, AI artwork above it, die-cut lines on top
+  // Keep stacking order: box background at bottom, texture near top artwork, die-cut lines on top
   const keepDieCutOnTop = useCallback((canvas) => {
     if (!canvas) return;
     const objects = canvas.getObjects();
     const artworks = objects.filter((obj) => obj.isArtworkBg === true);
     const boxBgs = objects.filter((obj) => obj.isBoxBg === true);
+    const textures = objects.filter((obj) => obj.isTextureLayer === true);
     const dieCuts = objects.filter((obj) => obj.isDieCut === true);
+    const guides = objects.filter((obj) => obj.isGuide === true);
 
     artworks.forEach((obj) => canvas.sendObjectToBack(obj));
     boxBgs.forEach((obj) => canvas.sendObjectToBack(obj));
+    textures.forEach((obj) => canvas.bringObjectToFront(obj));
     dieCuts.forEach((obj) => canvas.bringObjectToFront(obj));
+    guides.forEach((obj) => canvas.bringObjectToFront(obj));
   }, []);
+
+  // Draw or clear non-exported dotted blue safe-zone guides + panel labels
+  const drawGuidesOverlay = useCallback((canvas, show) => {
+    if (!canvas) return;
+    canvas
+      .getObjects()
+      .filter((obj) => obj.isGuide === true)
+      .forEach((obj) => canvas.remove(obj));
+
+    if (!show) {
+      canvas.requestRenderAll();
+      return;
+    }
+
+    const meta = dieCutMetaRef.current;
+    if (!meta?.panels) return;
+
+    const dieCutObj = canvas.getObjects().find((obj) => obj.isDieCut === true);
+    const flatW = flatDimensionsRef.current?.width || 313;
+    const pxPerMm = (dieCutObj ? dieCutObj.getScaledWidth() : CANVAS_WIDTH) / flatW;
+    const insetPx = Math.min(18, Math.max(6, Math.round(5 * pxPerMm)));
+
+    const u = meta.unitScale || 1;
+    const vx = meta.panels.viewBox?.minX || 0;
+    const vy = meta.panels.viewBox?.minY || 0;
+    const mapP = (panel) => {
+      if (!panel) return null;
+      return {
+        cx:
+          CANVAS_WIDTH / 2 +
+          ((panel.x + panel.width / 2 - vx) * u - meta.svgCenterX) * meta.scale,
+        cy:
+          CANVAS_HEIGHT / 2 +
+          ((panel.y + panel.height / 2 - vy) * u - meta.svgCenterY) * meta.scale,
+        w: panel.width * u * meta.scale,
+        h: panel.height * u * meta.scale,
+      };
+    };
+
+    const entries = [
+      ["FRONT", meta.panels.front],
+      ["BACK", meta.panels.back],
+      ["LEFT SIDE", meta.panels.leftSide],
+      ["RIGHT SIDE", meta.panels.rightSide],
+      ["TOP FLAP", meta.panels.topFlap],
+      ["BOTTOM FLAP", meta.panels.bottomFlap],
+    ];
+
+    for (const [label, rawPanel] of entries) {
+      const mapped = mapP(rawPanel);
+      const safe = getPanelSafeRect(mapped, insetPx);
+      if (!safe) continue;
+
+      const rect = new fabric.Rect({
+        left: safe.cx,
+        top: safe.cy,
+        originX: "center",
+        originY: "center",
+        width: safe.w,
+        height: safe.h,
+        fill: "transparent",
+        stroke: "#2563EB",
+        strokeWidth: 1.2,
+        strokeDashArray: [4, 4],
+        selectable: false,
+        evented: false,
+        excludeFromExport: true,
+        isGuide: true,
+      });
+      const lbl = new fabric.FabricText(label, {
+        left: safe.left + 4,
+        top: safe.top + 4,
+        fontSize: 9,
+        fontFamily: "Inter, sans-serif",
+        fontWeight: "bold",
+        fill: "#2563EB",
+        backgroundColor: "rgba(255,255,255,0.75)",
+        selectable: false,
+        evented: false,
+        excludeFromExport: true,
+        isGuide: true,
+      });
+      canvas.add(rect, lbl);
+    }
+
+    canvas.requestRenderAll();
+  }, []);
+
+  useEffect(() => {
+    showGuidesRef.current = showGuides;
+    drawGuidesOverlay(fabricRef.current, showGuides);
+  }, [showGuides, drawGuidesOverlay]);
+
+  useEffect(() => {
+    showTextureRef.current = showTexture;
+    const canvas = fabricRef.current;
+    if (!canvas) return;
+    canvas
+      .getObjects()
+      .filter((obj) => obj.isTextureLayer === true)
+      .forEach((obj) => obj.set("visible", showTexture));
+    canvas.requestRenderAll();
+  }, [showTexture]);
 
   // Build a clean array of layers for the Right Panel (top layer first)
   const syncLayers = useCallback(
     (canvas) => {
       if (!canvas) return;
-      const objects = canvas.getObjects().filter((obj) => !obj.isBoxBg);
+      const objects = canvas
+        .getObjects()
+        .filter((obj) => !obj.isBoxBg && !obj.isGuide);
       const list = [...objects].reverse().map((obj) => ({
         id: obj.id,
         layerName: obj.layerName || (obj.type === "i-text" ? "Text" : "Layer"),
@@ -1155,6 +631,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         fontSize: active.fontSize || 28,
         fill: typeof active.fill === "string" ? active.fill : "#1B1B1B",
         fontWeight: active.fontWeight || "normal",
+        angle: Math.round(active.angle || 0),
         opacity: active.opacity ?? 1,
         locked: Boolean(active.locked),
         isHeroProduct: Boolean(active.isHeroProduct),
@@ -1612,6 +1089,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         }
 
         keepDieCutOnTop(canvas);
+        drawGuidesOverlay(canvas, showGuidesRef.current);
         canvas.renderAll();
 
         syncLayers(canvas);
@@ -1917,6 +1395,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
 
         canvas.add(img);
         keepDieCutOnTop(canvas);
+        drawGuidesOverlay(canvas, showGuidesRef.current);
         canvas.renderAll();
 
         syncLayers(canvas);
@@ -1939,6 +1418,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         await renderFullAIDesign(canvas, designPack, userAssets);
 
         keepDieCutOnTop(canvas);
+        drawGuidesOverlay(canvas, showGuidesRef.current);
         canvas.renderAll();
 
         syncLayers(canvas);
@@ -2189,8 +1669,11 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       canvas.backgroundColor = "#FFFFFF";
 
       const dieCuts = canvas.getObjects().filter((obj) => obj.isDieCut === true);
+      const guides = canvas.getObjects().filter((obj) => obj.isGuide === true);
       const prevVis = dieCuts.map((obj) => obj.visible);
+      const prevGuideVis = guides.map((obj) => obj.visible);
 
+      guides.forEach((obj) => obj.set("visible", false));
       if (!includeDieCut) {
         dieCuts.forEach((obj) => obj.set("visible", false));
       }
@@ -2201,8 +1684,9 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         multiplier,
       });
 
-      // Restore die-cut visibility, background, and user zoom
+      // Restore die-cut & guide visibility, background, and user zoom
       dieCuts.forEach((obj, idx) => obj.set("visible", prevVis[idx]));
+      guides.forEach((obj, idx) => obj.set("visible", prevGuideVis[idx]));
       canvas.backgroundColor = prevBg;
       canvas.setViewportTransform(savedVpt);
       canvas.renderAll();
@@ -2221,7 +1705,10 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       canvas.backgroundColor = "#FFFFFF";
 
       const dieCuts = canvas.getObjects().filter((obj) => obj.isDieCut === true);
+      const guides = canvas.getObjects().filter((obj) => obj.isGuide === true);
       const prevVis = dieCuts.map((obj) => obj.visible);
+      const prevGuideVis = guides.map((obj) => obj.visible);
+      guides.forEach((obj) => obj.set("visible", false));
       if (!includeDieCut) {
         dieCuts.forEach((obj) => obj.set("visible", false));
       }
@@ -2234,6 +1721,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
 
       // Restore canvas state
       dieCuts.forEach((obj, idx) => obj.set("visible", prevVis[idx]));
+      guides.forEach((obj, idx) => obj.set("visible", prevGuideVis[idx]));
       canvas.backgroundColor = prevBg;
       canvas.setViewportTransform(savedVpt);
       canvas.renderAll();
@@ -2251,6 +1739,479 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       }
 
       return svgText;
+    },
+
+    // Export ONLY the die-cut vector lines (no artwork, no text, no background) for hybrid PDF
+    exportDieCutVectorSVG() {
+      const canvas = fabricRef.current;
+      if (!canvas) return null;
+
+      const savedVpt = [...canvas.viewportTransform];
+      const prevBg = canvas.backgroundColor;
+      const objects = canvas.getObjects();
+      const prevVis = objects.map((obj) => obj.visible);
+
+      canvas.discardActiveObject();
+      canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+      canvas.backgroundColor = null;
+
+      objects.forEach((obj) => {
+        obj.set("visible", obj.isDieCut === true);
+      });
+
+      canvas.renderAll();
+      const svgText = canvas.toSVG({
+        width: CANVAS_WIDTH,
+        height: CANVAS_HEIGHT,
+      });
+
+      objects.forEach((obj, idx) => obj.set("visible", prevVis[idx]));
+      canvas.backgroundColor = prevBg;
+      canvas.setViewportTransform(savedVpt);
+      canvas.renderAll();
+
+      return svgText;
+    },
+
+    // Stage 3 Part B: Print-readiness preflight check
+    runPreflight() {
+      const canvas = fabricRef.current;
+      if (!canvas) return { issues: [], counts: { errors: 0, warnings: 0, ok: 0 } };
+
+      const issues = [];
+      const dieCutObj = canvas.getObjects().find((obj) => obj.isDieCut === true);
+      const flatW = flatDimensionsRef.current?.width || 313;
+      const pxPerMm = (dieCutObj ? dieCutObj.getScaledWidth() : CANVAS_WIDTH) / flatW;
+      const insetPx = Math.min(18, Math.max(6, Math.round(5 * pxPerMm)));
+
+      const meta = dieCutMetaRef.current;
+      const u = meta?.unitScale || 1;
+      const vx = meta?.panels?.viewBox?.minX || 0;
+      const vy = meta?.panels?.viewBox?.minY || 0;
+      const mapP = (panel, name) => {
+        if (!panel || !meta) return null;
+        const mapped = {
+          name,
+          cx:
+            CANVAS_WIDTH / 2 +
+            ((panel.x + panel.width / 2 - vx) * u - meta.svgCenterX) * meta.scale,
+          cy:
+            CANVAS_HEIGHT / 2 +
+            ((panel.y + panel.height / 2 - vy) * u - meta.svgCenterY) * meta.scale,
+          w: panel.width * u * meta.scale,
+          h: panel.height * u * meta.scale,
+        };
+        mapped.left = mapped.cx - mapped.w / 2;
+        mapped.right = mapped.cx + mapped.w / 2;
+        mapped.top = mapped.cy - mapped.h / 2;
+        mapped.bottom = mapped.cy + mapped.h / 2;
+        mapped.safe = getPanelSafeRect(mapped, insetPx);
+        return mapped;
+      };
+
+      const panels = [
+        mapP(meta?.panels?.front, "Front"),
+        mapP(meta?.panels?.back, "Back"),
+        mapP(meta?.panels?.leftSide, "Left Side"),
+        mapP(meta?.panels?.rightSide, "Right Side"),
+        mapP(meta?.panels?.topFlap, "Top Flap"),
+        mapP(meta?.panels?.bottomFlap, "Bottom Flap"),
+      ].filter(Boolean);
+
+      // Collect fold lines from the 4 main body panels
+      const bodyPanels = panels.filter((p) => !/Flap/i.test(p.name));
+      const foldXs = [];
+      bodyPanels.forEach((p) => {
+        if (!foldXs.some((x) => Math.abs(x - p.left) < 4)) foldXs.push(p.left);
+        if (!foldXs.some((x) => Math.abs(x - p.right) < 4)) foldXs.push(p.right);
+      });
+      const sortedFoldXs = [...foldXs].sort((a, b) => a - b);
+      // Inner vertical fold lines (exclude outermost left/right edges)
+      const innerFoldXs =
+        sortedFoldXs.length > 2 ? sortedFoldXs.slice(1, -1) : [];
+      const bodyTopY = bodyPanels.length
+        ? Math.min(...bodyPanels.map((p) => p.top))
+        : null;
+      const bodyBottomY = bodyPanels.length
+        ? Math.max(...bodyPanels.map((p) => p.bottom))
+        : null;
+
+      const findPanelForRect = (rect) => {
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const exact = panels.find(
+          (p) => cx >= p.left && cx <= p.right && cy >= p.top && cy <= p.bottom
+        );
+        if (exact) return exact;
+        let best = null;
+        let bestDist = Infinity;
+        for (const p of panels) {
+          const d = Math.hypot(cx - p.cx, cy - p.cy);
+          if (d < bestDist) {
+            bestDist = d;
+            best = p;
+          }
+        }
+        return best;
+      };
+
+      const allObjects = canvas.getObjects().filter((obj) => obj.visible !== false);
+
+      const findBgColorBehind = (targetObj, targetBounds) => {
+        const cx = targetBounds.left + targetBounds.width / 2;
+        const cy = targetBounds.top + targetBounds.height / 2;
+        const idx = allObjects.indexOf(targetObj);
+        for (let i = idx - 1; i >= 0; i--) {
+          const bg = allObjects[i];
+          if (
+            bg.isDieCut ||
+            bg.isGuide ||
+            bg.isBoxBg ||
+            bg.isArtworkBg ||
+            bg.layerName === "Box Gradient Base" ||
+            bg.layerName === "Hero Glow"
+          ) {
+            continue;
+          }
+          if (bg.type === "rect" && typeof bg.fill === "string" && /^#[0-9a-f]{6}$/i.test(bg.fill)) {
+            const b = bg.getBoundingRect();
+            if (cx >= b.left && cx <= b.left + b.width && cy >= b.top && cy <= b.top + b.height) {
+              return bg.fill;
+            }
+          }
+        }
+        return boxBgColorRef.current || "#FFFFFF";
+      };
+
+      let minTextPt = Infinity;
+      let anyCutOff = false;
+      let anyCrossFold = false;
+      let anyOutsideSafe = false;
+      let minImageDpi = Infinity;
+      let hasImages = false;
+      let minContrast = Infinity;
+
+      for (const obj of allObjects) {
+        if (
+          obj.isDieCut ||
+          obj.isBoxBg ||
+          obj.isArtworkBg ||
+          obj.isGuide ||
+          obj.isPatternLayer ||
+          obj.isEffectLayer ||
+          obj.isTextureLayer ||
+          obj.layerName === "Box Gradient Base" ||
+          obj.layerName === "Hero Glow"
+        ) {
+          continue;
+        }
+
+        const isText =
+          obj.type === "i-text" || obj.type === "text" || obj.type === "textbox";
+        const isImg = obj.type === "image";
+        const isBadge = obj.layerName === "Back Badge Pill";
+        const bounds = obj.getBoundingRect();
+        const label = obj.layerName || (isText ? "Text" : isImg ? "Image" : "Item");
+
+        // Skip decorative full-width bands/lines/ornament borders for fold & safe-zone checks
+        const isBackgroundBand =
+          Boolean(obj.isBackgroundBand) ||
+          (obj.type === "rect" &&
+            !isBadge &&
+            /Band|Stripe|Frame|Header|Row Bg|Barcode/i.test(label));
+
+        // 1. Text size (points) & Cut-off text & Contrast
+        if (isText) {
+          const effectivePx = (obj.fontSize || 12) * (obj.scaleY || 1);
+          const fontMm = effectivePx / pxPerMm;
+          const fontPt = fontMm / 0.352778;
+          if (fontPt < minTextPt) minTextPt = fontPt;
+
+          if (fontPt < 4.5) {
+            issues.push({
+              severity: "error",
+              category: "Text size",
+              layerId: obj.id,
+              message: `"${label}" is too small (${fontPt.toFixed(1)} pt). Keep text at least 4.5 pt.`,
+            });
+          } else if (fontPt < 6) {
+            issues.push({
+              severity: "warning",
+              category: "Text size",
+              layerId: obj.id,
+              message: `"${label}" is small (${fontPt.toFixed(1)} pt). Recommended 6 pt or larger.`,
+            });
+          }
+
+          if (typeof obj.text === "string" && /(\.{3}|…)/.test(obj.text)) {
+            anyCutOff = true;
+            issues.push({
+              severity: "error",
+              category: "Cut-off text",
+              layerId: obj.id,
+              message: `"${label}" is cut off with "...". Shorten or widen it.`,
+            });
+          }
+
+          if (typeof obj.fill === "string" && /^#[0-9a-f]{6}$/i.test(obj.fill)) {
+            const bgHex = findBgColorBehind(obj, bounds);
+            const ratio = getContrastRatio(obj.fill, bgHex);
+            if (ratio < minContrast) minContrast = ratio;
+            if (ratio < 4.5) {
+              issues.push({
+                severity: "warning",
+                category: "Contrast",
+                layerId: obj.id,
+                message: `"${label}" has low contrast (${ratio.toFixed(1)}:1). Aim for 4.5:1 or higher.`,
+              });
+            }
+          }
+        }
+
+        // 2. Image resolution (effective DPI)
+        if (isImg) {
+          hasImages = true;
+          const printedWIn = Math.max(0.05, (obj.getScaledWidth() / pxPerMm) / 25.4);
+          const printedHIn = Math.max(0.05, (obj.getScaledHeight() / pxPerMm) / 25.4);
+          const dpi = Math.round(
+            Math.min((obj.width || 1) / printedWIn, (obj.height || 1) / printedHIn)
+          );
+          if (dpi < minImageDpi) minImageDpi = dpi;
+
+          if (dpi < 100) {
+            issues.push({
+              severity: "error",
+              category: "Image resolution",
+              layerId: obj.id,
+              message: `"${label}" is blurry (${dpi} DPI). Use a larger image or shrink it (need 100+ DPI).`,
+            });
+          } else if (dpi < 200) {
+            issues.push({
+              severity: "warning",
+              category: "Image resolution",
+              layerId: obj.id,
+              message: `"${label}" resolution is ${dpi} DPI. 200+ DPI is best for printing.`,
+            });
+          }
+        }
+
+        // 3. Crossing fold lines (ignore background, gradients, and hero)
+        if (!obj.isHeroProduct && !isBackgroundBand && (isText || isImg || isBadge)) {
+          const tol = 1.5;
+          const crossesV = innerFoldXs.some(
+            (fx) => bounds.left < fx - tol && bounds.left + bounds.width > fx + tol
+          );
+          const crossesH =
+            (bodyTopY !== null &&
+              bounds.top < bodyTopY - tol &&
+              bounds.top + bounds.height > bodyTopY + tol) ||
+            (bodyBottomY !== null &&
+              bounds.top < bodyBottomY - tol &&
+              bounds.top + bounds.height > bodyBottomY + tol);
+
+          if (crossesV || crossesH) {
+            anyCrossFold = true;
+            issues.push({
+              severity: "error",
+              category: "Fold line",
+              layerId: obj.id,
+              message: `"${label}" crosses a fold line and may bend when folded.`,
+            });
+          }
+        }
+
+        // 4. Outside safe rectangle (text, logos, badges)
+        if (!obj.isHeroProduct && !isBackgroundBand && (isText || isImg || isBadge)) {
+          const panel = findPanelForRect(bounds);
+          if (panel?.safe) {
+            const s = panel.safe;
+            const pad = 2;
+            const outside =
+              bounds.left < s.left - pad ||
+              bounds.top < s.top - pad ||
+              bounds.left + bounds.width > s.right + pad ||
+              bounds.top + bounds.height > s.bottom + pad;
+            if (outside) {
+              anyOutsideSafe = true;
+              if (isText) anyCutOff = true;
+              issues.push({
+                severity: "warning",
+                category: "Safe zone",
+                layerId: obj.id,
+                message: `"${label}" goes outside the 5 mm safe zone of ${panel.name}.`,
+              });
+            }
+          }
+        }
+      }
+
+      // Add OK summary rows for passed checks
+      if (minTextPt >= 6) {
+        issues.push({
+          severity: "ok",
+          category: "Text size",
+          message:
+            minTextPt === Infinity
+              ? "No text objects to check."
+              : `All text is readable (smallest is ${minTextPt.toFixed(1)} pt).`,
+        });
+      }
+      if (!anyCutOff) {
+        issues.push({
+          severity: "ok",
+          category: "Cut-off text",
+          message: "No cut-off text or ellipses found.",
+        });
+      }
+      if (!anyCrossFold) {
+        issues.push({
+          severity: "ok",
+          category: "Fold lines",
+          message: "No text, logos, or badges cross a fold line.",
+        });
+      }
+      if (!anyOutsideSafe) {
+        issues.push({
+          severity: "ok",
+          category: "Safe zones",
+          message: "All text, logos, and badges sit inside the 5 mm safe zones.",
+        });
+      }
+      if (!hasImages || minImageDpi >= 200) {
+        issues.push({
+          severity: "ok",
+          category: "Image resolution",
+          message: hasImages
+            ? `All images are sharp (${minImageDpi}+ DPI).`
+            : "No placed images to check.",
+        });
+      }
+      if (minContrast >= 4.5) {
+        issues.push({
+          severity: "ok",
+          category: "Contrast",
+          message:
+            minContrast === Infinity
+              ? "Text contrast looks good."
+              : `All text contrast is at least ${minContrast.toFixed(1)}:1.`,
+        });
+      }
+
+      const counts = {
+        errors: issues.filter((i) => i.severity === "error").length,
+        warnings: issues.filter((i) => i.severity === "warning").length,
+        ok: issues.filter((i) => i.severity === "ok").length,
+      };
+
+      return {
+        issues,
+        counts,
+        bleedNote: "Bleed is not included in this draft.",
+      };
+    },
+
+    getPanelAspects() {
+      const front = dieCutMetaRef.current?.panels?.front;
+      if (front && front.width && front.height) {
+        return {
+          frontAspect: Number((front.width / front.height).toFixed(3)),
+          frontWidth: front.width,
+          frontHeight: front.height,
+        };
+      }
+      return { frontAspect: 0.67, frontWidth: 100, frontHeight: 150 };
+    },
+
+    // Stage V Saving API (for Supabase integration by teammate)
+    getProjectJSON() {
+      const canvas = fabricRef.current;
+      const plan = lastDesignPackRef.current?.plan || null;
+      return {
+        version: 1,
+        seed: lastSeedRef.current || lastDesignPackRef.current?.seed || null,
+        layoutSpec:
+          lastLayoutSpecRef.current ||
+          lastDesignPackRef.current?.layoutSpec ||
+          null,
+        designPack: lastDesignPackRef.current || null,
+        palette: plan?.colors || null,
+        style: plan?.style || null,
+        boxSize: flatDimensionsRef.current || null,
+        selectedShape: lastShapeRef.current || null,
+        fixedFacts: lastFixedFactsRef.current || null,
+        showTexture: showTextureRef.current,
+        canvasObjects: canvas ? canvas.toObject(CUSTOM_PROPS) : null,
+      };
+    },
+
+    async loadProjectJSON(json) {
+      const canvas = fabricRef.current;
+      if (!canvas || !json) return false;
+
+      try {
+        if (json.designPack) lastDesignPackRef.current = json.designPack;
+        if (json.layoutSpec) lastLayoutSpecRef.current = json.layoutSpec;
+        if (json.seed) lastSeedRef.current = json.seed;
+        if (json.fixedFacts) lastFixedFactsRef.current = json.fixedFacts;
+
+        if (json.canvasObjects) {
+          isRestoringRef.current = true;
+          await canvas.loadFromJSON(json.canvasObjects);
+          keepDieCutOnTop(canvas);
+          drawGuidesOverlay(canvas, showGuidesRef.current);
+          canvas.renderAll();
+          isRestoringRef.current = false;
+
+          const boxBg = canvas.getObjects().find((obj) => obj.isBoxBg === true);
+          const restoredColor = readFillRecursive(boxBg);
+          boxBgColorRef.current = restoredColor;
+          onBoxBgChange?.(restoredColor);
+
+          syncLayers(canvas);
+          syncSelection(canvas);
+          saveHistory(canvas);
+          return true;
+        }
+
+        if (json.designPack) {
+          await renderFullAIDesign(canvas, json.designPack);
+          keepDieCutOnTop(canvas);
+          drawGuidesOverlay(canvas, showGuidesRef.current);
+          canvas.renderAll();
+          syncLayers(canvas);
+          syncSelection(canvas);
+          saveHistory(canvas);
+          return true;
+        }
+        return false;
+      } catch {
+        isRestoringRef.current = false;
+        return false;
+      }
+    },
+
+    getThumbnailDataUrl() {
+      const canvas = fabricRef.current;
+      if (!canvas) return null;
+
+      const savedVpt = [...canvas.viewportTransform];
+      const prevBg = canvas.backgroundColor;
+      const guides = canvas.getObjects().filter((obj) => obj.isGuide === true);
+      const prevGuideVis = guides.map((obj) => obj.visible);
+
+      canvas.discardActiveObject();
+      canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+      canvas.backgroundColor = "#FFFFFF";
+      guides.forEach((obj) => obj.set("visible", false));
+      canvas.renderAll();
+
+      const thumb = canvas.toDataURL({ format: "png", multiplier: 0.45 });
+
+      guides.forEach((obj, idx) => obj.set("visible", prevGuideVis[idx]));
+      canvas.backgroundColor = prevBg;
+      canvas.setViewportTransform(savedVpt);
+      canvas.renderAll();
+      return thumb;
     },
   }));
 

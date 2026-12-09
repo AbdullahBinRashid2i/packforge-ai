@@ -1,0 +1,142 @@
+﻿<svg
+   xmlns="http://www.w3.org/2000/svg"
+   xml:space="preserve"
+   width="985.8267718750001pt"
+   height="808.6614175pt"
+   viewBox="-50 -50 985.8267718750001 808.6614175"
+   version="1.1"
+   id="Die Cut Templates"
+  >
+    <g id="crease">
+        <path d="M320.31496071 606.61417338 L320.31496071 181.41732288" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M462.04724421 181.41732288 L462.04724421 606.61417338" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M745.51181121 606.61417338 L745.51181121 181.41732288" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M36.85039371 181.41732288 L36.85039371 606.61417338" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M249.44881896 677.48031513 L306.2841804814 620.6449536086" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M36.85039371 606.61417338 L318.3105635344 606.61417338" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M674.64566946 677.48031513 L731.4810309814 620.6449536086" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M462.04724421 606.61417338 L743.5074140344 606.61417338" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M462.04724421 606.61417338 L320.31496071 606.61417338" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M885.826771875 606.61417338 L745.51181121 606.61417338" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M720.00000018 42.51968505 L487.55905524 42.51968505" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M462.04724421 180.000000045 L745.51181121 180.000000045" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M462.04724421 181.41732288 L321.732283545 181.41732288" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+        <path d="M745.51181121 181.41732288 L885.826771875 181.41732288" fill="none" stroke="#00FF00" stroke-width="1" id="Line"/>
+
+    </g>
+    <g id="cut">
+        <path d="M885.826771875 606.61417338 L885.826771875 181.41732288" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M36.85039371 606.61417338 L0.0 569.76377967" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M0.0 569.76377967 L0.0 191.2913561154" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M0.0 191.2913561154 L36.85039371 181.41732288" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M305.2819818936 619.6427550208 L314.64566937 629.0064424972" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M314.64566937 629.0064424972 L314.64566937 708.6614175" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M314.64566937 708.6614175 L280.62992133 708.6614175" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M280.62992133 708.6614175 L249.44881896 677.48031513" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M36.85039371 606.61417338 L45.7783707145 708.6614175" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M45.7783707145 708.6614175 L154.488189015 708.6614175" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M154.488189015 708.6614175 L178.58267721 684.566929305" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M178.58267721 684.566929305 L178.58267721 677.48031513" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M178.58267721 677.48031513 L249.44881896 677.48031513" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M730.4788323936 619.6427550208 L739.84251987 629.0064424972" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M739.84251987 629.0064424972 L739.84251987 708.6614175" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M739.84251987 708.6614175 L705.82677183 708.6614175" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M705.82677183 708.6614175 L674.64566946 677.48031513" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M462.04724421 606.61417338 L470.9752212145 708.6614175" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M470.9752212145 708.6614175 L579.685039515 708.6614175" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M579.685039515 708.6614175 L603.77952771 684.566929305" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M603.77952771 684.566929305 L603.77952771 677.48031513" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M603.77952771 677.48031513 L674.64566946 677.48031513" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M320.31496071 606.61417338 L346.1081269244 677.48031513" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M346.1081269244 677.48031513 L391.18110246 677.48031513" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M391.18110246 677.48031513 L462.04724421 606.61417338" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M745.51181121 606.61417338 L771.3049774244 677.48031513" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M771.3049774244 677.48031513 L816.37795296 677.48031513" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M816.37795296 677.48031513 L885.826771875 606.61417338" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M318.6742912067 606.250445708 L305.2819818936 619.6427550208" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M743.8711417067 606.250445708 L730.4788323936 619.6427550208" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M716.8398374277 0.0 L490.7192179923 0.0" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M320.31496071 181.41732288 L36.85039371 181.41732288" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M745.51181121 181.41732288 L745.51181121 39.68503938" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M745.51181121 39.68503938 L720.00000018 39.68503938" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M720.00000018 39.68503938 L720.00000018 42.51968505" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M487.55905524 42.51968505 L487.55905524 39.68503938" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M487.55905524 39.68503938 L462.04724421 39.68503938" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M462.04724421 39.68503938 L462.04724421 181.41732288" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M320.31496071 181.41732288 L321.732283545 181.41732288" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M321.732283545 181.41732288 L321.732283545 161.57480319" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M321.732283545 161.57480319 L330.236220555 153.07086618" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M330.236220555 153.07086618 L346.9461229534 90.70866144" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M885.826771875 181.41732288 L885.826771875 161.57480319" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M885.826771875 161.57480319 L877.322834865 153.07086618" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M877.322834865 153.07086618 L860.6129324666 90.70866144" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M346.9461229534 90.70866144 L462.04724421 90.70866144" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M745.51181121 90.70866144 L860.6129324666 90.70866144" fill="none" stroke="#FF0000" stroke-width="1" id="Line"/>
+
+        <path d="M 320.31496071005233 606.6141733799602 A 0.9962776896 0.9962776896 0 0 0 318.674291206639 606.250445707939" fill="none" stroke="#FF0000" stroke-width="1" id="Arc"/>
+        <path d="M 745.5118112100523 606.6141733799602 A 0.9962776896 0.9962776896 0 0 0 743.8711417066389 606.250445707939" fill="none" stroke="#FF0000" stroke-width="1" id="Arc"/>
+        <path d="M 744.094488375 39.68503938 A 42.51968505 42.51968505 0 0 0 716.839837427699 -3.1235458664014004e-11" fill="none" stroke="#FF0000" stroke-width="1" id="Arc"/>
+        <path d="M 490.71921799230097 -3.12212478092988e-11 A 42.51968505 42.51968505 0 0 0 463.46456704499997 39.685039380000006" fill="none" stroke="#FF0000" stroke-width="1" id="Arc"/>
+    </g>
+
+</svg>
+

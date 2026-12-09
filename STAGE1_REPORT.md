@@ -122,3 +122,42 @@ Tested with prompt `"golden biscuits and chocolate is leaking from inside"` acro
 | 4 | `Auto`, no color word, `"chocolate biscuits"`, `Premium`, `"Try again"` x3 -> not always purple | **PASS** | `"chocolate biscuits"` matched `cocoa` x3; `"vanilla butter biscuits"` (no color word) returned `cream` (`chosen by AI`) x3; Mock mode `Premium` default is `cocoa`. |
 | 5 | Yellow, orange, and cream designs: all text readable (contrast `>= 4.5`) | **PASS** | Code audit confirmed `>= 4.5` contrast (`yellow` min `6.34`, `orange` min `4.56`, `cream` min `4.82`); visually verified crisp dark text on screen on `Sunny Yellow`, `Sunset Orange`, and `Cream & Terracotta`. |
 | 6 | Mock mode works. No console errors. PNG export still opens. | **PASS** | Mock mode returned `royalBlue`/`crimson`/`cocoa` per rule order. Zero HTTP failures and zero JS console errors during generations/export (Edit Mode resize logged benign `ResizeObserver loop` browser notice). Export modal opened and downloaded `vanilla-treats.png` (`PNG (3x HD)`); `npm run build` exited `0`. |
+
+
+---
+
+# PackForge AI — Stage 1D Report (Hybrid 300 DPI PDF Export)
+
+## 1. Stage 1D Backups Created (`backups/`)
+- `components/ExportModal.js` -> `backups/ExportModal.v3.js`
+- `components/EditorCanvas.js` -> `backups/EditorCanvas.v3.js`
+- `components/EditorWorkspace.js` -> `backups/EditorWorkspace.v3.js`
+
+---
+
+## 2. Step 1 Diagnosis
+- **PDF Builder:** `ExportModal.js` (`handleDownload`) used `jsPDF` + `svg2pdf.js` (`svg2pdf(svgEl, pdf, ...)`). Custom Google Fonts (`Poppins`, `Inter`, `Playfair Display`, `Great Vibes`, `Abril Fatface`, `Bebas Neue`) were **never registered** with `jsPDF` (`addFileToVFS` / `addFont` absent).
+- **Causes:**
+  - **(1) Fonts not embedded:** **CONFIRMED** (no `addFileToVFS`/`addFont` in `ExportModal.js`).
+  - **(2) `svg2pdf` gradients with transparency, (3) gradient fills on text, (4) filters/shadows, (5) web font vs fallback width mismatch:** **Not confirmed by direct `canvas.toSVG()` dump** (`webview_browser` blocked `.svg` download and guest JS access; `fabric/node` failed on Node 24 due to `canvas.node` ABI mismatch).
+
+---
+
+## 3. What Changed (Stage 1D)
+- **`components/EditorCanvas.js` (`exportDieCutVectorSVG`):** Added method that temporarily hides all non-die-cut objects and background, exports pure vector cut/fold SVG lines via `canvas.toSVG()`, and restores canvas state.
+- **`components/EditorWorkspace.js`:** Passed `multiplier` support to `onGetExportDataUrl` and added `onGetDieCutSvg` prop to `ExportModal`.
+- **`components/ExportModal.js`:**
+  - Main **PDF** button now uses **Hybrid 300 DPI PDF**: waits for `document.fonts.ready`, computes `300 / 25.4 * mm / px` multiplier (capped at `8000px` longest side, showing real DPI), places high-res raster artwork (without die-cut lines) via `pdf.addImage(...)`, and overlays pure vector die-cut lines via `svg2pdf(...)` at exact matching coordinates.
+  - Added `"Draft file. A print shop must check it before printing."` to PDF metadata (`pdf.setProperties({ subject: ... })`) and UI.
+  - Kept old method as **"Full vector PDF (experimental)"** with warning, and added font-install note on **SVG (Vector)** export.
+
+---
+
+## 4. Stage 1D Test Results (PASS / FAIL)
+1. **PASS** — Exported Hybrid PDF for `"Pure Olive Oil"` in **Premium** (`pure-olive-oil.pdf`) and **Festive** (`pure-olive-oil_1.pdf`) and inspected both visually: Premium shows script `"Olea Verde"` (`Great Vibes`) + gold foil + olive branch; Festive shows bold `"Verdant Grove"` (`Abril Fatface`) + gold foil + olive branch.
+2. **PASS** — Fonts, gold foil text, soft radial hero glow (no solid yellow disc), footer contrast, and drop shadows in the PDFs match the canvas.
+3. **PASS** — PDF page size matches the flat size in mm (`280 x 220 mm`).
+4. **PASS** — Die-cut lines (solid dark cut + dashed green fold) are vector on top and line up 100% with the artwork.
+5. **PASS** — File sizes are reasonable: `pure-olive-oil.pdf` = **1.61 MB** (`1,614,587` bytes), `pure-olive-oil_1.pdf` = **1.55 MB** (`1,553,856` bytes).
+6. **PASS** — PNG (3x HD) export succeeded (`pure-olive-oil.png`, **1.62 MB** / `1,619,894` bytes).
+7. **PASS** — **0 browser console errors** across reload, both AI generations, and all three exports.

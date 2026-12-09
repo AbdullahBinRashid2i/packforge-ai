@@ -6,7 +6,15 @@ import Link from "next/link";
 import LayersPanel from "./LayersPanel";
 import PreviewModal from "./PreviewModal";
 import ExportModal from "./ExportModal";
+import ChooseFrontModal from "./ChooseFrontModal";
 import { PALETTES } from "../lib/palettes";
+import { getFontPairing } from "../lib/fonts";
+import { mulberry32, makeSeed } from "../lib/random";
+import {
+  chooseThreeFrontSpecs,
+  FRONT_ARCHETYPE_LABELS,
+} from "../lib/layouts/chooseLayoutSpec";
+import { renderFrontOnly } from "../lib/layouts/front";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -18,26 +26,26 @@ const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
   ),
 });
 
-// 3 built-in SVG box shapes from public/templates/
+// Built-in box shapes from public/templates/ (real API die-cut + 2 rough demo shapes)
 const BOX_SHAPES = [
   {
     id: "tuck-top-box",
-    name: "Tuck-Top Box",
-    subtitle: "Classic biscuit & gift box",
-    svgUrl: "/templates/tuck-top-box.svg",
-    flatDimensions: { width: 280, height: 220, unit: "mm" },
+    name: "Tuck-Top Box (real die-cut)",
+    subtitle: "100 x 50 x 150 mm • Engineered flaps",
+    svgUrl: "/templates/tuck-top-api.svg",
+    flatDimensions: { width: 313, height: 250, unit: "mm" },
   },
   {
     id: "sleeve-box",
     name: "Sleeve Box",
-    subtitle: "Wrap-around tray band",
+    subtitle: "Rough demo shape",
     svgUrl: "/templates/sleeve-box.svg",
     flatDimensions: { width: 290, height: 150, unit: "mm" },
   },
   {
     id: "flat-pouch",
     name: "Flat Pouch",
-    subtitle: "Small snack or coffee pouch",
+    subtitle: "Rough demo shape",
     svgUrl: "/templates/flat-pouch.svg",
     flatDimensions: { width: 180, height: 220, unit: "mm" },
   },
@@ -68,6 +76,8 @@ export default function EditorWorkspace() {
   const [workspaceMode, setWorkspaceMode] = useState("ai");
   const [hasGeneratedDesign, setHasGeneratedDesign] = useState(false);
   const [toolMode, setToolMode] = useState("select"); // "select" | "hand" | "zoom"
+  const [showGuides, setShowGuides] = useState(false);
+  const [showTexture, setShowTexture] = useState(true);
 
   // AI artwork & Magic Prompt state
   const [aiPrompt, setAiPrompt] = useState("");
@@ -103,11 +113,18 @@ export default function EditorWorkspace() {
     BOX_SHAPES[0].flatDimensions
   );
 
-  // Preview & Export modals
+  // Preview, Export & Choose Your Front modals
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewFlatUrl, setPreviewFlatUrl] = useState(null);
   const [previewBoxUrl, setPreviewBoxUrl] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [chooseFrontOpen, setChooseFrontOpen] = useState(false);
+  const [frontOptions, setFrontOptions] = useState([]);
+  const [frontOptionsLoading, setFrontOptionsLoading] = useState(false);
+  const [frontAspect, setFrontAspect] = useState(0.67);
+  const [frontBatch, setFrontBatch] = useState(0);
+  const [pendingUserAssets, setPendingUserAssets] = useState(null);
+  const [pendingAiMode, setPendingAiMode] = useState(null);
 
   const handleZoomIn = () => {
     setZoom((prev) => Math.min(Number((prev + 0.2).toFixed(2)), 4));
@@ -182,6 +199,63 @@ export default function EditorWorkspace() {
     canvasRef.current?.setBackgroundColor(color);
   };
 
+  const buildFrontOptionsBatch = useCallback(
+    async (pack, userAssetsObj, baseSeed, prevSpecs = []) => {
+      if (!pack?.plan) return;
+      setFrontOptionsLoading(true);
+      try {
+        const aspects = canvasRef.current?.getPanelAspects?.() || {
+          frontAspect: 0.67,
+        };
+        const aspect = Math.min(2.2, Math.max(0.35, aspects.frontAspect || 0.67));
+        setFrontAspect(aspect);
+
+        const cardH = aspect > 1.05 ? Math.round(250 / aspect) : 300;
+        const cardW = Math.round(cardH * aspect);
+        const fonts = getFontPairing(
+          pack.plan.fontPairing,
+          pack.plan.style || "Modern"
+        );
+        const specs = chooseThreeFrontSpecs(
+          pack.plan.style || "Modern",
+          aspects,
+          baseSeed,
+          prevSpecs
+        );
+
+        const mergedAssets = {
+          ...(userAssetsObj || {}),
+          heroUrl: userAssetsObj?.productDataUrl || pack.heroUrl,
+          logoUrl: userAssetsObj?.logoDataUrl || pack.logoUrl,
+        };
+
+        const rendered = [];
+        for (const spec of specs) {
+          const previewUrl = await renderFrontOnly({
+            width: cardW,
+            height: cardH,
+            palette: pack.plan.colors,
+            fonts,
+            plan: pack.plan,
+            assets: mergedAssets,
+            layoutSpec: spec,
+            rng: mulberry32(spec.seed),
+            showTexture,
+          });
+          rendered.push({
+            seed: spec.seed,
+            layoutSpec: spec,
+            previewUrl,
+          });
+        }
+        setFrontOptions(rendered);
+      } finally {
+        setFrontOptionsLoading(false);
+      }
+    },
+    [showTexture]
+  );
+
   const runFullGeneration = useCallback(
     async ({
       promptText,
@@ -208,6 +282,9 @@ export default function EditorWorkspace() {
       setAiLoading(true);
 
       try {
+        const panelAspects = canvasRef.current?.getPanelAspects?.() || {
+          frontAspect: 0.67,
+        };
         const res = await fetch("/api/ai", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -220,6 +297,7 @@ export default function EditorWorkspace() {
             customEnhancedPrompt: customEnhanced,
             hasUserLogo: Boolean(logoUrl),
             hasUserProduct: Boolean(productUrl),
+            panelAspects,
           }),
         });
 
@@ -231,8 +309,16 @@ export default function EditorWorkspace() {
           return;
         }
 
+        const userAssetsObj = {
+          logoDataUrl: logoUrl,
+          productDataUrl: productUrl,
+          lighting,
+        };
+
         setAiPreviewUrl(data.imageUrl);
         setAiDesignPack(data.designPack || null);
+        setPendingUserAssets(userAssetsObj);
+        setPendingAiMode({ mode: data.mode, provider: data.provider });
         setEnhancedPrompt(data.enhancedPrompt || "");
         setAiColorInfo(
           data.colorInfo ||
@@ -248,20 +334,15 @@ export default function EditorWorkspace() {
         setAiAttempt(nextAttempt);
 
         if (data.designPack) {
-          await canvasRef.current?.applyFullAIDesign(data.designPack, {
-            logoDataUrl: logoUrl,
-            productDataUrl: productUrl,
-            lighting,
-          });
-          setHasGeneratedDesign(true);
-          if (data.designPack?.plan?.productName) {
-            setProjectName(data.designPack.plan.productName);
-          }
-          setStatusMsg(
-            data.mode === "mock"
-              ? "Sample Swiss-grid box ready (click Edit Mode to customize)"
-              : `Full ${data.provider || "AI"} box design ready`
+          setFrontBatch(0);
+          setChooseFrontOpen(true);
+          await buildFrontOptionsBatch(
+            data.designPack,
+            userAssetsObj,
+            data.designPack.seed || makeSeed(),
+            []
           );
+          setStatusMsg("Pick a front layout to build your box");
         } else if (data.imageUrl) {
           await canvasRef.current?.setArtworkBackground(data.imageUrl);
           setHasGeneratedDesign(true);
@@ -273,8 +354,44 @@ export default function EditorWorkspace() {
         setAiLoading(false);
       }
     },
-    []
+    [buildFrontOptionsBatch]
   );
+
+  const handleMoreFrontOptions = async () => {
+    if (!aiDesignPack) return;
+    const nextBatch = frontBatch + 1;
+    setFrontBatch(nextBatch);
+    const nextSeed = (Number(aiDesignPack.seed) || 1) + nextBatch * 503;
+    await buildFrontOptionsBatch(
+      aiDesignPack,
+      pendingUserAssets,
+      nextSeed,
+      frontOptions.map((o) => o.layoutSpec)
+    );
+  };
+
+  const handleUseFront = async (option) => {
+    if (!aiDesignPack || !option) return;
+    const chosenPack = {
+      ...aiDesignPack,
+      seed: option.seed,
+      layoutSpec: option.layoutSpec,
+    };
+    setChooseFrontOpen(false);
+    setAiDesignPack(chosenPack);
+    await canvasRef.current?.applyFullAIDesign(chosenPack, pendingUserAssets);
+    setHasGeneratedDesign(true);
+    if (chosenPack.plan?.productName) {
+      setProjectName(chosenPack.plan.productName);
+    }
+    const label =
+      FRONT_ARCHETYPE_LABELS[option.layoutSpec?.frontArchetype] || "Front";
+    setStatusMsg(
+      pendingAiMode?.mode === "mock"
+        ? `Built ${label} box (sample mode)`
+        : `Built ${label} full ${pendingAiMode?.provider || "AI"} box`
+    );
+  };
 
   // Pick up guided setup from /create if the user came from there
   useEffect(() => {
@@ -900,7 +1017,7 @@ export default function EditorWorkspace() {
               {aiLoading && (
                 <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
               )}
-              {aiLoading ? "Designing full box..." : "Generate full box"}
+              {aiLoading ? "Designing options..." : "Generate"}
             </button>
 
             {hasGeneratedDesign && (
@@ -908,11 +1025,21 @@ export default function EditorWorkspace() {
                 <div className="bg-white rounded-[12px] p-2.5 border border-primary/15 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled={aiLoading}
-                    onClick={() => handleGenerateArtwork(aiAttempt + 1)}
+                    disabled={aiLoading || !aiDesignPack}
+                    onClick={async () => {
+                      setChooseFrontOpen(true);
+                      if (frontOptions.length === 0 && aiDesignPack) {
+                        await buildFrontOptionsBatch(
+                          aiDesignPack,
+                          pendingUserAssets,
+                          aiDesignPack.seed || makeSeed(),
+                          []
+                        );
+                      }
+                    }}
                     className="py-1.5 px-2 rounded-[12px] bg-panel text-primary text-xs font-semibold hover:bg-primary/10 cursor-pointer disabled:opacity-50"
                   >
-                    Try again
+                    Switch front
                   </button>
                   <button
                     type="button"
@@ -1091,7 +1218,25 @@ export default function EditorWorkspace() {
               >
                 Redo
               </button>
-              <span className="hidden xl:inline text-xs text-ink/70 ml-1 truncate max-w-[200px]">
+              <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-[12px] bg-white border border-primary/15 text-xs font-semibold text-primary cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showGuides}
+                  onChange={(e) => setShowGuides(e.target.checked)}
+                  className="accent-primary cursor-pointer"
+                />
+                Show guides
+              </label>
+              <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-[12px] bg-white border border-primary/15 text-xs font-semibold text-primary cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showTexture}
+                  onChange={(e) => setShowTexture(e.target.checked)}
+                  className="accent-primary cursor-pointer"
+                />
+                Texture
+              </label>
+              <span className="hidden xl:inline text-xs text-ink/70 ml-1 truncate max-w-[180px]">
                 {statusMsg || "Ready"}
               </span>
             </div>
@@ -1138,6 +1283,9 @@ export default function EditorWorkspace() {
             selectedShape={selectedShape}
             zoom={zoom}
             toolMode={toolMode}
+            showGuides={showGuides}
+            showTexture={showTexture}
+            flatDimensions={flatDimensions}
             onZoomChange={setZoom}
             onShapeLoaded={handleShapeLoaded}
             onError={setErrorMsg}
@@ -1229,15 +1377,34 @@ export default function EditorWorkspace() {
         projectName={projectName || selectedShape?.name || "PackForge Box"}
       />
 
+      <ChooseFrontModal
+        isOpen={chooseFrontOpen}
+        options={frontOptions}
+        rendering={frontOptionsLoading}
+        aiLoading={aiLoading}
+        frontAspect={frontAspect}
+        onUseFront={handleUseFront}
+        onMoreOptions={handleMoreFrontOptions}
+        onNewArtwork={() => handleGenerateArtwork(aiAttempt + 1)}
+        onClose={() => setChooseFrontOpen(false)}
+      />
+
       <ExportModal
         isOpen={exportOpen}
         onClose={() => setExportOpen(false)}
-        onGetExportDataUrl={(includeDieCut) =>
-          canvasRef.current?.exportDataURL(includeDieCut, 3)
+        onGetExportDataUrl={(includeDieCut, multiplier = 3) =>
+          canvasRef.current?.exportDataURL(includeDieCut, multiplier)
         }
         onGetExportSvg={(includeDieCut, forPdf) =>
           canvasRef.current?.exportVectorSVG(includeDieCut, forPdf)
         }
+        onGetDieCutSvg={() => canvasRef.current?.exportDieCutVectorSVG()}
+        onRunPreflight={() => canvasRef.current?.runPreflight()}
+        onSelectIssueLayer={(layerId) => {
+          setExportOpen(false);
+          setWorkspaceMode("edit");
+          if (layerId) canvasRef.current?.selectLayer(layerId);
+        }}
         flatDimensions={flatDimensions}
         projectName={projectName || selectedShape?.name || "packforge-design"}
       />

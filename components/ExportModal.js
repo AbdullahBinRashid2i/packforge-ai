@@ -1,15 +1,37 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { jsPDF } from "jspdf";
 import { svg2pdf } from "svg2pdf.js";
 
-// Export modal: True Vector PDF, Editable Vector SVG, or High-Res PNG
+const CANVAS_W = 800;
+const CANVAS_H = 600;
+const MAX_RASTER_SIDE = 8000;
+
+// Compute 300 DPI multiplier for the real flat size in mm, capped at 8000 px longest side
+function computeHybridMultiplier(pdfWidthMm, pdfHeightMm) {
+  const targetW = (300 / 25.4) * pdfWidthMm;
+  const targetH = (300 / 25.4) * pdfHeightMm;
+  const rawMultiplier = Math.max(targetW / CANVAS_W, targetH / CANVAS_H);
+  const maxAllowedMultiplier = MAX_RASTER_SIDE / Math.max(CANVAS_W, CANVAS_H);
+
+  if (rawMultiplier > maxAllowedMultiplier) {
+    const realDpi = Math.round(300 * (maxAllowedMultiplier / rawMultiplier));
+    return { multiplier: maxAllowedMultiplier, capped: true, realDpi };
+  }
+
+  return { multiplier: Math.max(1, rawMultiplier), capped: false, realDpi: 300 };
+}
+
+// Export modal: Hybrid 300 DPI PDF (default), Experimental Full Vector PDF, SVG, or 3x PNG
 export default function ExportModal({
   isOpen,
   onClose,
   onGetExportDataUrl,
   onGetExportSvg,
+  onGetDieCutSvg,
+  onRunPreflight,
+  onSelectIssueLayer,
   flatDimensions,
   projectName,
 }) {
@@ -17,24 +39,145 @@ export default function ExportModal({
   const [includeDieCut, setIncludeDieCut] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
+  const [preflight, setPreflight] = useState(null);
+
+  const runCheck = useCallback(() => {
+    if (!onRunPreflight) return;
+    const res = onRunPreflight();
+    setPreflight(res || null);
+  }, [onRunPreflight]);
+
+  // Run print-readiness check automatically when Export modal opens
+  useEffect(() => {
+    if (isOpen) {
+      runCheck();
+    }
+  }, [isOpen, runCheck]);
 
   if (!isOpen) return null;
 
   const pdfWidth = flatDimensions?.width || 280;
-  const pdfHeight = flatDimensions?.height || 210;
+  const pdfHeight = flatDimensions?.height || 220;
+  const dpiInfo = computeHybridMultiplier(pdfWidth, pdfHeight);
 
-  const handleDownload = async () => {
+  const getSafeName = () =>
+    (projectName || "packforge-design")
+      .toLowerCase()
+      .replace(/[^a-z0-9-_]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "packforge-design";
+
+  const getPdfPlacement = () => {
+    const canvasAspect = CANVAS_W / CANVAS_H;
+    let drawW = pdfWidth;
+    let drawH = pdfWidth / canvasAspect;
+    if (drawH > pdfHeight) {
+      drawH = pdfHeight;
+      drawW = pdfHeight * canvasAspect;
+    }
+    return {
+      drawW,
+      drawH,
+      offsetX: (pdfWidth - drawW) / 2,
+      offsetY: (pdfHeight - drawH) / 2,
+    };
+  };
+
+  const handleHybridPdf = async () => {
+    if (typeof document !== "undefined" && document.fonts) {
+      await document.fonts.ready;
+    }
+
+    const artworkDataUrl = onGetExportDataUrl?.(false, dpiInfo.multiplier);
+    if (!artworkDataUrl) {
+      setErrorMsg("Could not prepare the artwork image. Please try again.");
+      return false;
+    }
+
+    const orientation = pdfWidth >= pdfHeight ? "landscape" : "portrait";
+    const pdf = new jsPDF({
+      orientation,
+      unit: "mm",
+      format: [pdfWidth, pdfHeight],
+      compress: true,
+    });
+
+    pdf.setProperties({
+      title: projectName || "PackForge AI Design",
+      subject: "Draft file. A print shop must check it before printing.",
+      creator: "PackForge AI",
+    });
+
+    const { drawW, drawH, offsetX, offsetY } = getPdfPlacement();
+    pdf.addImage(artworkDataUrl, "PNG", offsetX, offsetY, drawW, drawH);
+
+    if (includeDieCut) {
+      const dieCutSvg = onGetDieCutSvg?.();
+      if (dieCutSvg) {
+        const parser = new DOMParser();
+        const doc = parser.parseFromString(dieCutSvg, "image/svg+xml");
+        const svgEl = doc.documentElement;
+        await svg2pdf(svgEl, pdf, {
+          x: offsetX,
+          y: offsetY,
+          width: drawW,
+          height: drawH,
+        });
+      }
+    }
+
+    pdf.save(`${getSafeName()}.pdf`);
+    return true;
+  };
+
+  const handleExperimentalVectorPdf = async () => {
+    const svgText = onGetExportSvg?.(includeDieCut, true);
+    if (!svgText) {
+      setErrorMsg("Could not prepare the vector PDF. Please try again.");
+      return false;
+    }
+
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(svgText, "image/svg+xml");
+    const svgEl = doc.documentElement;
+
+    const orientation = pdfWidth >= pdfHeight ? "landscape" : "portrait";
+    const pdf = new jsPDF({
+      orientation,
+      unit: "mm",
+      format: [pdfWidth, pdfHeight],
+      compress: true,
+    });
+
+    pdf.setProperties({
+      title: projectName || "PackForge AI Design",
+      subject: "Draft file. A print shop must check it before printing.",
+      creator: "PackForge AI",
+    });
+
+    const { drawW, drawH, offsetX, offsetY } = getPdfPlacement();
+    await svg2pdf(svgEl, pdf, {
+      x: offsetX,
+      y: offsetY,
+      width: drawW,
+      height: drawH,
+    });
+
+    pdf.save(`${getSafeName()}-vector-exp.pdf`);
+    return true;
+  };
+
+  const handleDownload = async (useExperimentalVector = false) => {
     setErrorMsg(null);
     setExporting(true);
 
     try {
-      const safeName = (projectName || "packforge-design")
-        .toLowerCase()
-        .replace(/[^a-z0-9-_]+/g, "-")
-        .replace(/^-+|-+$/g, "") || "packforge-design";
+      const safeName = getSafeName();
 
       if (format === "png") {
-        const dataUrl = onGetExportDataUrl?.(includeDieCut);
+        if (typeof document !== "undefined" && document.fonts) {
+          await document.fonts.ready;
+        }
+        const dataUrl = onGetExportDataUrl?.(includeDieCut, 3);
         if (!dataUrl) {
           setErrorMsg("Could not prepare the PNG image. Please try again.");
           return;
@@ -60,45 +203,12 @@ export default function ExportModal({
         link.click();
         document.body.removeChild(link);
         URL.revokeObjectURL(url);
+      } else if (useExperimentalVector) {
+        const ok = await handleExperimentalVectorPdf();
+        if (!ok) return;
       } else {
-        // True Vector PDF via svg2pdf.js (text, cut/fold lines, tables & shapes stay vector)
-        const svgText = onGetExportSvg?.(includeDieCut, true);
-        if (!svgText) {
-          setErrorMsg("Could not prepare the vector PDF. Please try again.");
-          return;
-        }
-
-        const parser = new DOMParser();
-        const doc = parser.parseFromString(svgText, "image/svg+xml");
-        const svgEl = doc.documentElement;
-
-        const orientation = pdfWidth >= pdfHeight ? "landscape" : "portrait";
-        const pdf = new jsPDF({
-          orientation,
-          unit: "mm",
-          format: [pdfWidth, pdfHeight],
-          compress: true,
-        });
-
-        // Fit 4:3 vector artboard proportionally inside the PDF page
-        const canvasAspect = 800 / 600;
-        let drawW = pdfWidth;
-        let drawH = pdfWidth / canvasAspect;
-        if (drawH > pdfHeight) {
-          drawH = pdfHeight;
-          drawW = pdfHeight * canvasAspect;
-        }
-        const offsetX = (pdfWidth - drawW) / 2;
-        const offsetY = (pdfHeight - drawH) / 2;
-
-        await svg2pdf(svgEl, pdf, {
-          x: offsetX,
-          y: offsetY,
-          width: drawW,
-          height: drawH,
-        });
-
-        pdf.save(`${safeName}.pdf`);
+        const ok = await handleHybridPdf();
+        if (!ok) return;
       }
 
       onClose();
@@ -141,7 +251,7 @@ export default function ExportModal({
                     : "bg-white text-ink border-primary/15 hover:border-primary"
                 }`}
               >
-                PDF (Vector)
+                PDF
               </button>
               <button
                 type="button"
@@ -171,7 +281,11 @@ export default function ExportModal({
           <div className="text-[11px] text-primary bg-primary/10 rounded-[12px] px-3 py-2">
             {format === "png"
               ? "Exports a crisp 2400 × 1800 px high-resolution PNG image."
-              : "True Vector export: text, cut lines, fold lines, and tables stay razor-sharp at any zoom."}
+              : format === "svg"
+              ? "Editable SVG export. Note: Google Fonts (Poppins, Inter, Playfair, etc.) must be installed on your computer to open it with the exact same look."
+              : `Hybrid PDF: ${dpiInfo.realDpi} DPI artwork${
+                  dpiInfo.capped ? " (capped at 8000px)" : ""
+                } + sharp vector die-cut lines on top.`}
           </div>
 
           {/* Include die-cut lines switch */}
@@ -200,7 +314,89 @@ export default function ExportModal({
 
           {/* Required print shop note */}
           <div className="text-xs text-ink/80 bg-accent/15 border border-accent/30 rounded-[12px] px-3 py-2.5">
-            This is a draft file. A print shop must check it before printing.
+            Draft file. A print shop must check it before printing.
+          </div>
+
+          {/* Print-readiness preflight check */}
+          <div className="bg-white rounded-[12px] p-3 border border-primary/15 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-primary">
+                Print readiness
+              </div>
+              <button
+                type="button"
+                onClick={runCheck}
+                className="px-2.5 py-1 rounded-[10px] bg-panel text-primary text-[11px] font-semibold hover:bg-primary hover:text-white transition cursor-pointer"
+              >
+                Check print readiness
+              </button>
+            </div>
+
+            {preflight && (
+              <>
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                  <span className="px-2 py-0.5 rounded-full bg-error/10 text-error">
+                    Errors: {preflight.counts.errors}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-accent/20 text-ink">
+                    Warnings: {preflight.counts.warnings}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-success/15 text-success">
+                    OK: {preflight.counts.ok}
+                  </span>
+                </div>
+
+                {preflight.counts.errors > 0 && (
+                  <div className="text-[11px] text-error font-medium">
+                    Warning: this design has {preflight.counts.errors} print error(s). You can still export, or click an item below to fix it.
+                  </div>
+                )}
+
+                <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+                  {preflight.issues.map((item, idx) => {
+                    const badgeCls =
+                      item.severity === "error"
+                        ? "bg-error text-white"
+                        : item.severity === "warning"
+                        ? "bg-accent text-white"
+                        : "bg-success text-white";
+                    const label =
+                      item.severity === "error"
+                        ? "Error"
+                        : item.severity === "warning"
+                        ? "Warning"
+                        : "OK";
+                    return (
+                      <button
+                        key={`${item.category}-${idx}`}
+                        type="button"
+                        disabled={!item.layerId}
+                        onClick={() => item.layerId && onSelectIssueLayer?.(item.layerId)}
+                        className={`w-full text-left flex items-start gap-2 p-1.5 rounded-lg text-[11px] border border-primary/10 ${
+                          item.layerId
+                            ? "hover:bg-panel cursor-pointer"
+                            : "cursor-default bg-bg/60"
+                        }`}
+                      >
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${badgeCls}`}
+                        >
+                          {label}
+                        </span>
+                        <span className="text-ink/85 leading-snug">
+                          {item.message}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="text-[10px] text-ink/65 space-y-0.5 pt-1 border-t border-primary/10">
+                  <div>{preflight.bleedNote || "Bleed is not included in this draft."}</div>
+                  <div>This is a draft check. A print shop must verify the file.</div>
+                </div>
+              </>
+            )}
           </div>
 
           {errorMsg && (
@@ -212,7 +408,7 @@ export default function ExportModal({
           <button
             type="button"
             disabled={exporting}
-            onClick={handleDownload}
+            onClick={() => handleDownload(false)}
             className="w-full py-3 rounded-[12px] bg-accent text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition flex items-center justify-center gap-2 cursor-pointer"
           >
             {exporting && (
@@ -222,6 +418,22 @@ export default function ExportModal({
               ? "Preparing file..."
               : `Download ${format.toUpperCase()}`}
           </button>
+
+          {format === "pdf" && (
+            <div className="pt-1 space-y-1">
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={() => handleDownload(true)}
+                className="w-full py-2 rounded-[12px] bg-white border border-primary/20 text-primary text-xs font-semibold hover:bg-panel transition cursor-pointer disabled:opacity-60"
+              >
+                Full vector PDF (experimental)
+              </button>
+              <p className="text-[10px] text-ink/60 text-center">
+                Experimental: custom fonts, glows, and text gradients may flatten in full vector PDF.
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </div>
