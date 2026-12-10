@@ -11,13 +11,18 @@ export async function POST(request) {
     const limitError = rateLimit(request, "diecut", 20);
     if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
     const body = await request.json();
-    const { length, width, height } = body || {};
+    const { length, width, height, boxType } = body || {};
 
     if (![length, width, height].every((value) => Number.isFinite(Number(value)) && Number(value) >= 20 && Number(value) <= 500)) {
       return NextResponse.json({ error: "Each dimension must be between 20 mm and 500 mm." }, { status: 400 });
     }
 
-    const result = await getDieCutBySize({ length, width, height });
+    const result = await getDieCutBySize({
+      length,
+      width,
+      height,
+      boxType: typeof boxType === "string" ? boxType.slice(0, 40) : undefined,
+    });
 
     if (!result.ok) {
       return NextResponse.json(

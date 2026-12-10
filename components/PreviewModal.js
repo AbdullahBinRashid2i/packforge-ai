@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
+import Box3D from "./Box3D";
 
 const MOCKUP_SCENES = [
   {
@@ -38,6 +39,9 @@ export default function PreviewModal({
   boxImageUrl,
   dielineId,
   projectName,
+  faces = null,
+  boxType = null,
+  shape = null, // the die-cut on the canvas, for the real folded 3D box
 }) {
   const [tab, setTab] = useState("flat");
   const [sceneId, setSceneId] = useState("angle");
@@ -88,7 +92,7 @@ export default function PreviewModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-      <div className="bg-bg rounded-[12px] max-w-3xl w-full shadow-xl border border-primary/15 overflow-hidden">
+      <div className="pf-pop-in bg-bg rounded-[12px] max-w-3xl w-full shadow-xl border border-primary/15 overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-white border-b border-primary/10 flex items-center justify-between">
           <h2 className="text-lg font-bold text-primary">Design Preview</h2>
@@ -150,7 +154,7 @@ export default function PreviewModal({
               {/* Real 3D Mockup bar + local scene switcher */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  {MOCKUP_SCENES.map((item) => (
+                  {!faces?.dims && MOCKUP_SCENES.map((item) => (
                     <button
                       key={item.id}
                       type="button"
@@ -183,7 +187,7 @@ export default function PreviewModal({
                   </button>
                 ) : (
                   <span className="text-[11px] text-ink/60">
-                    Use &quot;Get die-cut&quot; (with real API) for 3D box render
+                    Photo-real 3D render needs the die-cut API key
                   </span>
                 )}
               </div>
@@ -194,7 +198,23 @@ export default function PreviewModal({
                 </div>
               )}
 
-              {real3dUrl ? (
+              {!real3dUrl && faces?.dims ? (
+                <div className="w-full max-w-[680px] mx-auto rounded-[12px] border border-primary/10 bg-gradient-to-b from-white to-panel py-4 flex justify-center">
+                  <Box3D
+                    length={(faces.mm || faces.dims).length}
+                    width={(faces.mm || faces.dims).width}
+                    height={(faces.mm || faces.dims).height}
+                    images={faces.images}
+                    color={faces.color}
+                    topFlipped={faces.topFlipped}
+                    boxType={boxType}
+                    shape={shape}
+                    sheetUrl={faces.sheetUrl}
+                    size={360}
+                    showLabel={Boolean(faces.mm)}
+                  />
+                </div>
+              ) : real3dUrl ? (
                 <div className="w-full max-w-[680px] mx-auto rounded-[12px] overflow-hidden border border-primary/15 bg-white p-2 flex items-center justify-center">
                   <img
                     src={real3dUrl}
@@ -230,7 +250,9 @@ export default function PreviewModal({
               <p className="text-center text-xs text-ink/65">
                 {real3dUrl
                   ? "Real 3D mockup generated from your custom die-cut."
-                  : "Simple draft box preview."}
+                  : faces?.dims
+                    ? "Your design folded onto the box. Drag to turn it."
+                    : "Simple draft box preview."}
               </p>
             </div>
           )}

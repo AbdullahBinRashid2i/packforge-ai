@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import LayersPanel from "./LayersPanel";
 import PreviewModal from "./PreviewModal";
 import ExportModal from "./ExportModal";
 import ChooseFrontModal from "./ChooseFrontModal";
+import BoxSizeDesigner, { buildLocalDieCut, checkBoxSize } from "./BoxSizeDesigner";
+import EditModeOverlay from "./EditModeOverlay";
 import { PALETTES } from "../lib/palettes";
 import { getFontPairing } from "../lib/fonts";
 import { mulberry32, makeSeed } from "../lib/random";
@@ -16,6 +18,7 @@ import {
 } from "../lib/layouts/chooseLayoutSpec";
 import { renderFrontOnly } from "../lib/layouts/front";
 import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
+import { BOX_SHAPES, getBoxShapeById } from "../lib/boxShapes";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -26,31 +29,6 @@ const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
     </div>
   ),
 });
-
-// Built-in box shapes from public/templates/ (real API die-cut + 2 rough demo shapes)
-const BOX_SHAPES = [
-  {
-    id: "tuck-top-box",
-    name: "Tuck-Top Box (real die-cut)",
-    subtitle: "100 x 50 x 150 mm • Engineered flaps",
-    svgUrl: "/templates/tuck-top-api.svg",
-    flatDimensions: { width: 313, height: 250, unit: "mm" },
-  },
-  {
-    id: "sleeve-box",
-    name: "Sleeve Box",
-    subtitle: "Rough demo shape",
-    svgUrl: "/templates/sleeve-box.svg",
-    flatDimensions: { width: 290, height: 150, unit: "mm" },
-  },
-  {
-    id: "flat-pouch",
-    name: "Flat Pouch",
-    subtitle: "Rough demo shape",
-    svgUrl: "/templates/flat-pouch.svg",
-    flatDimensions: { width: 180, height: 220, unit: "mm" },
-  },
-];
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
 const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/svg+xml"];
@@ -105,9 +83,13 @@ export default function EditorWorkspace() {
   const pendingSetupRef = useRef(null);
 
   // Custom box size (die-cut by size) state
-  const [boxLength, setBoxLength] = useState("100");
-  const [boxWidth, setBoxWidth] = useState("50");
-  const [boxHeight, setBoxHeight] = useState("150");
+  // Custom size (mm) for the picked die-cut. baseShape = the preset it is based on.
+  const [baseShape, setBaseShape] = useState(BOX_SHAPES[0]);
+  const [sizeDims, setSizeDims] = useState(BOX_SHAPES[0].defaultSize);
+  // Edit Mode: live 3D box with the design on it
+  const [show3D, setShow3D] = useState(true);
+  const [boxFaces, setBoxFaces] = useState(null);
+  const [vectorOpen, setVectorOpen] = useState(false);
   const [dieCutLoading, setDieCutLoading] = useState(false);
   const [dielineId, setDielineId] = useState(null);
   const [flatDimensions, setFlatDimensions] = useState(
@@ -253,25 +235,47 @@ export default function EditorWorkspace() {
     setStatusMsg("Logged out");
   };
 
-  const handleZoomIn = () => {
-    setZoom((prev) => Math.min(Number((prev + 0.2).toFixed(2)), 4));
-  };
-
-  const handleZoomOut = () => {
-    setZoom((prev) => Math.max(Number((prev - 0.2).toFixed(2)), 0.4));
-  };
+  // Zoom steps: x1.25 each click, between 20% and 800%
+  const zoomInStep = (prev) => Math.min(Number((prev * 1.25).toFixed(3)), 8);
+  const zoomOutStep = (prev) => Math.max(Number((prev / 1.25).toFixed(3)), 0.2);
+  const handleZoomIn = () => setZoom(zoomInStep);
+  const handleZoomOut = () => setZoom(zoomOutStep);
 
   const handleZoomFit = () => {
     setZoom(1);
     canvasRef.current?.resetView();
   };
 
-  // Keyboard shortcuts V (Select), H (Hand), Z (Zoom)
+  // Keyboard shortcuts:
+  // Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo, Ctrl+= / Ctrl+- zoom, Ctrl+0 fit
+  // V (Select), H (Hand), Z (Zoom) tools
   useEffect(() => {
     const onKey = (e) => {
       const tag = document.activeElement?.tagName?.toLowerCase();
+      // Typing in a form field or editing text on the canvas: let the browser handle it
       if (tag === "input" || tag === "textarea" || tag === "select") return;
       const k = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (k === "z" && !e.shiftKey) {
+          e.preventDefault();
+          canvasRef.current?.undo();
+        } else if (k === "y" || (k === "z" && e.shiftKey)) {
+          e.preventDefault();
+          canvasRef.current?.redo();
+        } else if (k === "=" || k === "+") {
+          e.preventDefault();
+          setZoom(zoomInStep);
+        } else if (k === "-") {
+          e.preventDefault();
+          setZoom(zoomOutStep);
+        } else if (k === "0") {
+          e.preventDefault();
+          setZoom(1);
+          canvasRef.current?.resetView();
+        }
+        return;
+      }
+      if (e.altKey) return;
       if (k === "v") setToolMode("select");
       if (k === "h") setToolMode("hand");
       if (k === "z") setToolMode("zoom");
@@ -285,8 +289,26 @@ export default function EditorWorkspace() {
     const boxUrl = canvasRef.current?.exportDataURL(false, 1.5);
     setPreviewFlatUrl(flatUrl || null);
     setPreviewBoxUrl(boxUrl || null);
+    setBoxFaces(canvasRef.current?.getBoxFaces?.(560) || null);
     setPreviewOpen(true);
   };
+
+  const isEdit = workspaceMode === "edit";
+
+  // Keep the 3D box in sync with the design (Edit Mode), a moment after each change
+  useEffect(() => {
+    if (!isEdit || !show3D) return;
+    const t = setTimeout(() => {
+      setBoxFaces(canvasRef.current?.getBoxFaces?.() || null);
+    }, 450);
+    return () => clearTimeout(t);
+  }, [isEdit, show3D, historyState, layers, bgColor, selectedShape, showTexture]);
+
+  // Space the floating cards take, so "Fit" centres the box in the free area
+  const editInsets = useMemo(
+    () => ({ top: 64, right: 306, bottom: 76, left: show3D ? 252 : 0 }),
+    [show3D]
+  );
 
   const handleLogoUpload = (e) => {
     const file = e.target.files?.[0];
@@ -537,12 +559,20 @@ export default function EditorWorkspace() {
       if (setup.logoDataUrl) setUserLogoUrl(setup.logoDataUrl);
       if (setup.productDataUrl) setUserProductUrl(setup.productDataUrl);
       if (setup.lighting) setUserLighting(setup.lighting);
-      if (setup.flatDimensions) setFlatDimensions(setup.flatDimensions);
+      // Built-in shapes are looked up by id, so /create and /editor always
+      // load the exact same die-cut file. Custom sizes keep their own SVG.
+      const builtIn = getBoxShapeById(setup.selectedShape?.id);
+      const shape = builtIn || (setup.selectedShape?.svgText ? setup.selectedShape : BOX_SHAPES[0]);
+      setFlatDimensions(
+        builtIn ? builtIn.flatDimensions : setup.flatDimensions || shape.flatDimensions || null
+      );
 
       pendingSetupRef.current = setup;
-      if (setup.selectedShape) {
-        setSelectedShape(setup.selectedShape);
-      }
+      setSelectedShape(shape);
+      const preset =
+        builtIn || BOX_SHAPES.find((s) => s.boxType && s.boxType === shape.boxType) || BOX_SHAPES[0];
+      setBaseShape(preset);
+      setSizeDims(shape.defaultSize || preset.defaultSize);
     } catch {
       // Ignore invalid setup payload
     }
@@ -670,23 +700,24 @@ export default function EditorWorkspace() {
   };
 
   const handleGetDieCut = async (e) => {
-    e.preventDefault();
-    const l = Number(boxLength);
-    const w = Number(boxWidth);
-    const h = Number(boxHeight);
+    e?.preventDefault?.();
+    const sizeError = checkBoxSize(baseShape, sizeDims);
+    if (sizeError) {
+      setErrorMsg(sizeError);
+      return;
+    }
+    const l = Number(sizeDims.length);
+    const w = Number(sizeDims.width);
+    const h = Number(sizeDims.height);
 
-    if (
-      !Number.isFinite(l) ||
-      !Number.isFinite(w) ||
-      !Number.isFinite(h) ||
-      l < 20 ||
-      l > 500 ||
-      w < 20 ||
-      w > 500 ||
-      h < 20 ||
-      h > 500
-    ) {
-      setErrorMsg("Each box size must be between 20 mm and 500 mm.");
+    // Shapes PackForge draws itself: make the die-cut right here, no server call
+    const local = buildLocalDieCut(baseShape, sizeDims);
+    if (local) {
+      setErrorMsg(null);
+      setDielineId(null);
+      setSelectedShape(local.shape);
+      setFlatDimensions(local.flatDimensions);
+      setStatusMsg(`Die-cut ready: ${l}x${w}x${h} mm`);
       return;
     }
 
@@ -697,7 +728,7 @@ export default function EditorWorkspace() {
       const res = await fetch("/api/diecut", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
-        body: JSON.stringify({ length: l, width: w, height: h }),
+        body: JSON.stringify({ length: l, width: w, height: h, boxType: baseShape?.boxType }),
       });
 
       const data = await res.json();
@@ -711,7 +742,9 @@ export default function EditorWorkspace() {
       setSelectedShape({
         id: `custom-${l}x${w}x${h}`,
         name: `Custom ${l}x${w}x${h} mm`,
+        boxType: baseShape?.boxType,
         svgText: data.svgText,
+        defaultSize: { length: l, width: w, height: h },
       });
       setDielineId(data.dielineId || null);
       setFlatDimensions(data.artworkDimensions || null);
@@ -728,8 +761,15 @@ export default function EditorWorkspace() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-bg text-ink">
-      {/* Top Bar */}
+    <div
+      className={
+        isEdit
+          ? "fixed inset-0 overflow-hidden bg-bg text-ink"
+          : "min-h-screen flex flex-col bg-bg text-ink"
+      }
+    >
+      {/* Top Bar (AI Designer). Edit Mode uses floating cards instead. */}
+      {!isEdit && (
       <header className="w-full border-b border-primary/15 bg-white/90 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
           <Link
@@ -828,15 +868,20 @@ export default function EditorWorkspace() {
           )}
         </div>
       </header>
+      )}
 
-      {/* Main Workspace: AI Designer (2 cols) or Full Edit Mode (3 cols) */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* LEFT PANEL */}
-        <aside
-          className={`${
-            workspaceMode === "ai" ? "lg:col-span-4" : "lg:col-span-3"
-          } order-2 lg:order-1 bg-panel rounded-[12px] p-4 shadow-sm border border-primary/10 space-y-5`}
-        >
+      {/* Main Workspace: AI Designer (setup panel + canvas) or Edit Mode (big canvas + layers) */}
+      <main
+        className={
+          isEdit
+            ? "absolute inset-0"
+            : "flex-1 w-full mx-auto p-4 sm:p-6 grid grid-cols-1 gap-5 items-start max-w-[1440px] lg:grid-cols-12"
+        }
+      >
+        {/* LEFT PANEL: setup tools, only in AI Designer mode.
+            Edit Mode hides it so the canvas gets the whole width. */}
+        {workspaceMode === "ai" && (
+        <aside className="lg:col-span-4 order-2 lg:order-1 bg-panel rounded-[12px] p-4 shadow-sm border border-primary/10 flex flex-col gap-5">
           {/* Box shapes */}
           <div>
             <h2 className="text-base font-semibold text-primary mb-1">
@@ -848,7 +893,7 @@ export default function EditorWorkspace() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2.5">
               {BOX_SHAPES.map((shape) => {
-                const isSelected = selectedShape?.id === shape.id;
+                const isSelected = baseShape?.id === shape.id;
                 return (
                   <button
                     key={shape.id}
@@ -857,8 +902,10 @@ export default function EditorWorkspace() {
                       setDielineId(null);
                       setFlatDimensions(shape.flatDimensions || null);
                       setSelectedShape(shape);
+                      setBaseShape(shape);
+                      if (shape.defaultSize) setSizeDims(shape.defaultSize);
                     }}
-                    className={`w-full text-left p-2.5 rounded-[12px] border transition flex items-center gap-3 cursor-pointer ${
+                    className={`pf-lift w-full text-left p-2.5 rounded-[12px] border flex items-center gap-3 cursor-pointer ${
                       isSelected
                         ? "bg-white border-primary ring-2 ring-primary/20 shadow-sm"
                         : "bg-white/80 border-primary/10 hover:border-primary/40"
@@ -885,63 +932,35 @@ export default function EditorWorkspace() {
             </div>
           </div>
 
-          {/* Box size (custom mm) */}
+          {/* Box size (custom mm): sliders + exact mm + live 3D box */}
           <form
             onSubmit={handleGetDieCut}
-            className="border-t border-primary/10 pt-4 space-y-2.5"
+            className="border-t border-primary/10 pt-4 space-y-3"
           >
-            <h2 className="text-base font-semibold text-primary">
-              Box size (mm)
-            </h2>
-            <p className="text-[11px] text-ink/65">
-              Enter 20 to 500 mm for each side.
-            </p>
-
-            <div className="grid grid-cols-3 gap-2">
-              <label className="text-[11px] text-ink/75">
-                Length
-                <input
-                  type="number"
-                  min={20}
-                  max={500}
-                  value={boxLength}
-                  onChange={(e) => setBoxLength(e.target.value)}
-                  className="mt-1 w-full rounded-[12px] border border-primary/20 bg-white px-2.5 py-1.5 text-xs text-ink focus:outline-none focus:border-primary"
-                />
-              </label>
-              <label className="text-[11px] text-ink/75">
-                Width
-                <input
-                  type="number"
-                  min={20}
-                  max={500}
-                  value={boxWidth}
-                  onChange={(e) => setBoxWidth(e.target.value)}
-                  className="mt-1 w-full rounded-[12px] border border-primary/20 bg-white px-2.5 py-1.5 text-xs text-ink focus:outline-none focus:border-primary"
-                />
-              </label>
-              <label className="text-[11px] text-ink/75">
-                Height
-                <input
-                  type="number"
-                  min={20}
-                  max={500}
-                  value={boxHeight}
-                  onChange={(e) => setBoxHeight(e.target.value)}
-                  className="mt-1 w-full rounded-[12px] border border-primary/20 bg-white px-2.5 py-1.5 text-xs text-ink focus:outline-none focus:border-primary"
-                />
-              </label>
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="text-base font-semibold text-primary">
+                Box size (mm)
+              </h2>
+              <span className="text-[11px] text-ink/60">Drag or type exact mm</span>
             </div>
+
+            <BoxSizeDesigner
+              shape={baseShape}
+              value={sizeDims}
+              onChange={setSizeDims}
+              compact
+              boxSize={190}
+            />
 
             <button
               type="submit"
               disabled={dieCutLoading}
-              className="w-full py-2.5 px-4 rounded-[12px] bg-primary text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait"
+              className="pf-press w-full py-2.5 px-4 rounded-[12px] bg-primary text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait"
             >
               {dieCutLoading && (
                 <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
               )}
-              {dieCutLoading ? "Getting die-cut..." : "Get die-cut"}
+              {dieCutLoading ? "Getting die-cut..." : "Use this size"}
             </button>
           </form>
 
@@ -1242,82 +1261,19 @@ export default function EditorWorkspace() {
             </div>
           </div>
 
-          {/* Manual tools only shown in Edit Mode so AI Designer stays clean */}
-          {workspaceMode === "edit" && (
-            <>
-              {/* Text & Logo tools */}
-              <div className="border-t border-primary/10 pt-4 space-y-3">
-                <h2 className="text-base font-semibold text-primary">
-                  Text &amp; Logo
-                </h2>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMsg(null);
-                    canvasRef.current?.addText();
-                    setStatusMsg("Added text (double-click to edit)");
-                  }}
-                  className="w-full py-2.5 px-4 rounded-[12px] bg-primary text-white text-sm font-semibold hover:opacity-90 transition cursor-pointer"
-                >
-                  Add text
-                </button>
-
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml"
-                  onChange={handleLogoUpload}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-2.5 px-4 rounded-[12px] bg-white border border-primary/25 text-primary text-sm font-semibold hover:bg-primary hover:text-white transition cursor-pointer"
-                >
-                  Upload logo
-                </button>
-                <p className="text-[11px] text-ink/65">
-                  PNG, JPG, or SVG up to 2 MB.
-                </p>
-              </div>
-
-              {/* Box background color */}
-              <div className="border-t border-primary/10 pt-4">
-                <h2 className="text-base font-semibold text-primary mb-2">
-                  Background color
-                </h2>
-                <div className="flex items-center justify-between bg-white rounded-[12px] p-2.5 border border-primary/10">
-                  <span className="text-xs text-ink/75">Box color</span>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={bgColor}
-                      onChange={(e) => handleBackgroundChange(e.target.value)}
-                      className="w-9 h-8 rounded cursor-pointer border border-primary/20"
-                      aria-label="Box background color"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleBackgroundChange("#FFFFFF")}
-                      className="text-xs text-primary hover:underline cursor-pointer"
-                    >
-                      Reset
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </>
-          )}
         </aside>
+        )}
 
         {/* CENTER: Canvas + Zoom & Undo/Redo controls */}
         <section
-          className={`${
-            workspaceMode === "ai" ? "lg:col-span-8" : "lg:col-span-6"
-          } order-1 lg:order-2 flex flex-col items-center gap-3`}
+          className={
+            isEdit
+              ? "absolute inset-0"
+              : "lg:col-span-8 order-1 lg:order-2 flex flex-col items-center gap-3"
+          }
         >
-          {/* Toolbar: Photoshop Tools (Select / Hand / Zoom) + Undo/Redo + Zoom */}
+          {/* Toolbar: Photoshop Tools (Select / Hand / Zoom) + Undo/Redo + Zoom (AI Designer only) */}
+          {!isEdit && (
           <div className="w-full flex flex-wrap items-center justify-between gap-2 bg-panel rounded-[12px] px-4 py-2.5 border border-primary/10">
             <div className="flex flex-wrap items-center gap-1.5">
               {/* Select / Hand / Zoom tools */}
@@ -1370,17 +1326,21 @@ export default function EditorWorkspace() {
                 type="button"
                 onClick={() => canvasRef.current?.undo()}
                 disabled={!historyState.canUndo}
+                title="Undo (Ctrl+Z)"
+                aria-label="Undo (Ctrl+Z)"
                 className="px-2.5 py-1.5 rounded-[12px] bg-white border border-primary/15 text-xs font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-primary transition cursor-pointer disabled:cursor-not-allowed"
               >
-                Undo
+                ↶ Undo
               </button>
               <button
                 type="button"
                 onClick={() => canvasRef.current?.redo()}
                 disabled={!historyState.canRedo}
+                title="Redo (Ctrl+Y or Ctrl+Shift+Z)"
+                aria-label="Redo (Ctrl+Y)"
                 className="px-2.5 py-1.5 rounded-[12px] bg-white border border-primary/15 text-xs font-semibold text-primary hover:bg-primary hover:text-white disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-primary transition cursor-pointer disabled:cursor-not-allowed"
               >
-                Redo
+                Redo ↷
               </button>
               <label className="flex items-center gap-1.5 px-2.5 py-1 rounded-[12px] bg-white border border-primary/15 text-xs font-semibold text-primary cursor-pointer select-none">
                 <input
@@ -1400,7 +1360,7 @@ export default function EditorWorkspace() {
                 />
                 Texture
               </label>
-              <span aria-live="polite" className="hidden xl:inline text-xs text-ink/70 ml-1 truncate max-w-[180px]">
+              <span aria-live="polite" className="hidden 2xl:inline text-xs text-ink/70 ml-1 truncate max-w-[160px]">
                 {statusMsg || "Ready"}
               </span>
             </div>
@@ -1411,6 +1371,7 @@ export default function EditorWorkspace() {
                 onClick={handleZoomOut}
                 className="px-3 py-1.5 rounded-[12px] bg-white border border-primary/15 text-sm font-semibold text-primary hover:bg-primary hover:text-white transition cursor-pointer"
                 aria-label="Zoom out"
+                title="Zoom out (Ctrl + -)"
               >
                 -
               </button>
@@ -1422,20 +1383,23 @@ export default function EditorWorkspace() {
                 onClick={handleZoomIn}
                 className="px-3 py-1.5 rounded-[12px] bg-white border border-primary/15 text-sm font-semibold text-primary hover:bg-primary hover:text-white transition cursor-pointer"
                 aria-label="Zoom in"
+                title="Zoom in (Ctrl + =)"
               >
                 +
               </button>
               <button
                 type="button"
                 onClick={handleZoomFit}
+                title="Fit the whole box on screen (Ctrl+0)"
                 className="px-3 py-1.5 rounded-[12px] bg-white border border-primary/15 text-xs sm:text-sm font-semibold text-primary hover:bg-primary hover:text-white transition cursor-pointer"
               >
                 Fit
               </button>
             </div>
           </div>
+          )}
 
-          {errorMsg && (
+          {!isEdit && errorMsg && (
             <div role="alert" className="flex w-full items-start justify-between gap-3 rounded-[12px] border border-error/30 bg-error/10 px-4 py-2.5 text-sm text-error">
               <span>{errorMsg}</span>
               <button type="button" onClick={() => setErrorMsg(null)} className="shrink-0 font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" aria-label="Dismiss error">Dismiss</button>
@@ -1451,6 +1415,8 @@ export default function EditorWorkspace() {
             showGuides={showGuides}
             showTexture={showTexture}
             flatDimensions={flatDimensions}
+            fullscreen={isEdit}
+            viewInsets={isEdit ? editInsets : null}
             onZoomChange={setZoom}
             onShapeLoaded={handleShapeLoaded}
             onError={setErrorMsg}
@@ -1460,7 +1426,8 @@ export default function EditorWorkspace() {
             onBoxBgChange={setBgColor}
           />
 
-          {/* Legend + Flat size info */}
+          {/* Legend + Flat size info (AI Designer; Edit Mode shows it in a floating card) */}
+          {!isEdit && (
           <div className="w-full flex flex-wrap items-center justify-between gap-3 pt-1">
             <div className="flex flex-wrap items-center gap-5 text-xs text-ink/70">
               <span className="flex items-center gap-2">
@@ -1480,36 +1447,15 @@ export default function EditorWorkspace() {
               </div>
             )}
 
-            {/* Standalone AI Vector Element (SVG) generator */}
-            <div className="border-t border-primary/10 pt-3 space-y-2">
-              <div className="text-xs font-semibold text-primary">
-                + Add AI Vector Element (SVG)
-              </div>
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={vectorPrompt}
-                  onChange={(e) => setVectorPrompt(e.target.value)}
-                  placeholder="e.g. gold seal, milk splash, stars"
-                  maxLength={120}
-                  className="flex-1 min-w-0 rounded-[10px] border border-primary/20 bg-white px-2.5 py-1.5 text-xs text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary"
-                />
-                <button
-                  type="button"
-                  disabled={vectorLoading}
-                  onClick={handleAddVectorElement}
-                  className="px-3 py-1.5 rounded-[10px] bg-primary text-white text-xs font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer shrink-0"
-                >
-                  {vectorLoading ? "..." : "Add"}
-                </button>
-              </div>
-            </div>
           </div>
+          )}
         </section>
 
-        {/* RIGHT PANEL: Properties + Layers (shown in Edit Mode) */}
-        {workspaceMode === "edit" && (
+        {/* RIGHT: Properties + Layers as a floating card (Edit Mode) */}
+        {isEdit && (
+          <div className="absolute top-[68px] right-3 bottom-3 w-[290px] z-20">
           <LayersPanel
+            floating
             layers={layers}
             selectedItem={selectedItem}
             onUpdateProp={(prop, val) =>
@@ -1530,8 +1476,71 @@ export default function EditorWorkspace() {
             onMoveLayer={(id, dir) => canvasRef.current?.moveLayer(id, dir)}
             onDeleteLayer={(id) => canvasRef.current?.deleteLayer(id)}
           />
+          </div>
         )}
       </main>
+
+      {isEdit && (
+        <EditModeOverlay
+          projectName={projectName}
+          onProjectName={(v) => {
+            setProjectName(v);
+            setStatusMsg("Unsaved changes");
+          }}
+          statusText={saving ? "Saving project…" : statusMsg || "Ready to edit"}
+          onAiMode={() => setWorkspaceMode("ai")}
+          onPreview={handleOpenPreview}
+          onExport={() => setExportOpen(true)}
+          onSave={handleSaveProject}
+          saving={saving}
+          user={user}
+          onLogout={handleLogout}
+          toolMode={toolMode}
+          setToolMode={setToolMode}
+          historyState={historyState}
+          onUndo={() => canvasRef.current?.undo()}
+          onRedo={() => canvasRef.current?.redo()}
+          showGuides={showGuides}
+          setShowGuides={setShowGuides}
+          showTexture={showTexture}
+          setShowTexture={setShowTexture}
+          onAddText={() => {
+            setErrorMsg(null);
+            canvasRef.current?.addText();
+            setStatusMsg("Added text (double-click to edit)");
+          }}
+          onAddLogo={() => fileInputRef.current?.click()}
+          bgColor={bgColor}
+          onBgColor={handleBackgroundChange}
+          vectorOpen={vectorOpen}
+          setVectorOpen={setVectorOpen}
+          vectorPrompt={vectorPrompt}
+          setVectorPrompt={setVectorPrompt}
+          vectorLoading={vectorLoading}
+          onAddVector={handleAddVectorElement}
+          zoom={zoom}
+          onZoomIn={handleZoomIn}
+          onZoomOut={handleZoomOut}
+          onZoomFit={handleZoomFit}
+          flatDimensions={flatDimensions}
+          show3D={show3D}
+          setShow3D={setShow3D}
+          boxFaces={boxFaces}
+          shape={selectedShape}
+          boxType={selectedShape?.boxType || baseShape?.boxType}
+          errorMsg={errorMsg}
+          onDismissError={() => setErrorMsg(null)}
+        />
+      )}
+
+      {/* Logo file picker (used by Edit Mode "Logo" tool) */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml"
+        onChange={handleLogoUpload}
+        className="hidden"
+      />
 
       <PreviewModal
         isOpen={previewOpen}
@@ -1539,6 +1548,9 @@ export default function EditorWorkspace() {
         flatImageUrl={previewFlatUrl}
         boxImageUrl={previewBoxUrl}
         dielineId={dielineId}
+        faces={boxFaces}
+        boxType={selectedShape?.boxType || baseShape?.boxType}
+        shape={selectedShape}
         projectName={projectName || selectedShape?.name || "PackForge Box"}
       />
 

@@ -35,6 +35,16 @@ import {
 
 const CANVAS_WIDTH = 800;
 const CANVAS_HEIGHT = 600;
+// Largest on-screen size of the canvas in AI Designer mode
+const MAX_DISPLAY_WIDTH = 1600;
+// The design (artboard) always lives in an 800x600 area. The screen can show
+// more than that: in Edit Mode the canvas fills the whole window, Figma style,
+// and you pan/zoom around the artboard. Exports always crop to this area.
+const ARTBOARD = { x: 0, y: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
+const MIN_ZOOM = 0.2;
+const MAX_ZOOM = 8;
+const ARTBOARD_CROP = { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
+const clampZoom = (z) => Math.min(Math.max(Number(z.toFixed(3)), MIN_ZOOM), MAX_ZOOM);
 
 // Custom properties we want Fabric to keep when saving/restoring undo history
 const CUSTOM_PROPS = [
@@ -103,6 +113,8 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     showGuides = false,
     showTexture = true,
     flatDimensions = null,
+    fullscreen = false,
+    viewInsets = null,
     onZoomChange,
     onShapeLoaded,
     onError,
@@ -114,6 +126,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   ref
 ) {
   const wrapperRef = useRef(null);
+  const pixelRatioRef = useRef(null);
   const canvasElRef = useRef(null);
   const fabricRef = useRef(null);
   const boxBgColorRef = useRef("#FFFFFF");
@@ -130,6 +143,13 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   const showGuidesRef = useRef(showGuides);
   const showTextureRef = useRef(showTexture);
   const flatDimensionsRef = useRef(flatDimensions);
+  // View (pan + zoom) state. baseScale = zoom level that counts as "100%".
+  const fullscreenRef = useRef(fullscreen);
+  const viewInsetsRef = useRef(viewInsets);
+  const baseScaleRef = useRef(1);
+  const viewTouchedRef = useRef(false);
+  const updateSizeRef = useRef(null);
+  const fitViewRef = useRef(null);
 
   useEffect(() => {
     lastShapeRef.current = selectedShape;
@@ -696,6 +716,47 @@ const EditorCanvas = forwardRef(function EditorCanvas(
 
     fabricRef.current = canvas;
 
+    // Sharp drawing on high-DPI screens (canvas size = on-screen size)
+    canvas.getRetinaScaling = () =>
+      Math.min(3, pixelRatioRef.current || window.devicePixelRatio || 1);
+
+    // "100%" zoom = the artboard (or die-cut, in full screen) fits the view
+    const reportZoom = () =>
+      onZoomChange?.(Number((canvas.getZoom() / (baseScaleRef.current || 1)).toFixed(3)));
+
+    const fitView = () => {
+      const W = canvas.getWidth();
+      const H = canvas.getHeight();
+      if (!W || !H) return;
+      let rect = { ...ARTBOARD, left: 0, top: 0 };
+      let pad = 0;
+      const ins = fullscreenRef.current
+        ? { top: 0, right: 0, bottom: 0, left: 0, ...(viewInsetsRef.current || {}) }
+        : { top: 0, right: 0, bottom: 0, left: 0 };
+      if (fullscreenRef.current) {
+        pad = 40;
+        const dc = canvas.getObjects().find((o) => o.isDieCut === true);
+        if (dc) {
+          const br = dc.getBoundingRect();
+          rect = { left: br.left, top: br.top, width: br.width, height: br.height };
+        }
+      } else {
+        rect = { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
+      }
+      const availW = Math.max(80, W - ins.left - ins.right - pad * 2);
+      const availH = Math.max(80, H - ins.top - ins.bottom - pad * 2);
+      const s = Math.min(availW / rect.width, availH / rect.height);
+      // Remember the fit scale: this is what the toolbar shows as 100%
+      baseScaleRef.current = fullscreenRef.current ? s : W / CANVAS_WIDTH;
+      const tx = ins.left + pad + (availW - rect.width * s) / 2 - rect.left * s;
+      const ty = ins.top + pad + (availH - rect.height * s) / 2 - rect.top * s;
+      canvas.setViewportTransform([s, 0, 0, s, tx, ty]);
+      viewTouchedRef.current = false;
+      canvas.requestRenderAll();
+      reportZoom();
+    };
+    fitViewRef.current = fitView;
+
     // Photoshop-style Hand (pan) & Zoom tool interaction
     let isPanning = false;
     let lastPanPoint = { x: 0, y: 0 };
@@ -713,13 +774,14 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       }
 
       if (mode === "zoom") {
-        const pointer = canvas.getScenePoint(e);
-        const currentZoom = canvas.getZoom();
+        const pointer = canvas.getViewportPoint(e);
+        const base = baseScaleRef.current || 1;
         const factor = e.altKey ? 0.8 : 1.25;
-        const nextZoom = Math.min(Math.max(Number((currentZoom * factor).toFixed(2)), 0.4), 4);
-        canvas.zoomToPoint(new fabric.Point(pointer.x, pointer.y), nextZoom);
+        const nextZoom = clampZoom((canvas.getZoom() / base) * factor);
+        canvas.zoomToPoint(new fabric.Point(pointer.x, pointer.y), nextZoom * base);
+        viewTouchedRef.current = true;
         canvas.renderAll();
-        onZoomChange?.(nextZoom);
+        reportZoom();
       }
     };
 
@@ -737,6 +799,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       const dy = e.clientY - lastPanPoint.y;
       lastPanPoint = { x: e.clientX, y: e.clientY };
       canvas.relativePan(new fabric.Point(dx, dy));
+      viewTouchedRef.current = true;
     };
 
     const handleMouseUp = () => {
@@ -748,16 +811,29 @@ const EditorCanvas = forwardRef(function EditorCanvas(
 
     const handleMouseWheel = (opt) => {
       const e = opt.e;
-      if (!e.ctrlKey && !e.metaKey && toolModeRef.current !== "zoom") return;
+      const wantsZoom = e.ctrlKey || e.metaKey || toolModeRef.current === "zoom";
+      if (!wantsZoom) {
+        // Full screen (Figma style): scroll / two-finger swipe moves the canvas
+        if (!fullscreenRef.current) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
+        const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
+        canvas.relativePan(new fabric.Point(-dx, -dy));
+        viewTouchedRef.current = true;
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
 
-      const delta = e.deltaY;
-      let nextZoom = canvas.getZoom() * (0.998 ** delta);
-      nextZoom = Math.min(Math.max(Number(nextZoom.toFixed(2)), 0.4), 4);
+      // Ctrl + wheel (or trackpad pinch) zooms around the mouse pointer
+      const base = baseScaleRef.current || 1;
+      const step = Math.max(-60, Math.min(60, e.deltaY));
+      const nextZoom = clampZoom((canvas.getZoom() / base) * 0.992 ** step);
       const ptr = canvas.getViewportPoint(e);
-      canvas.zoomToPoint(new fabric.Point(ptr.x, ptr.y), nextZoom);
-      onZoomChange?.(nextZoom);
+      canvas.zoomToPoint(new fabric.Point(ptr.x, ptr.y), nextZoom * base);
+      viewTouchedRef.current = true;
+      reportZoom();
     };
 
     canvas.on("mouse:down", handleMouseDown);
@@ -765,28 +841,64 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     canvas.on("mouse:up", handleMouseUp);
     canvas.on("mouse:wheel", handleMouseWheel);
 
-    // Keep the 800x600 canvas responsive on smaller screens without breaking mouse clicks
+    // Size the canvas to its space on screen.
+    // AI Designer: a 4:3 board that fits the window height.
+    // Edit Mode (fullscreen): the whole window is the canvas.
     const updateDisplaySize = () => {
-      if (!wrapperRef.current || !fabricRef.current) return;
-      const availableWidth = wrapperRef.current.clientWidth;
-      if (!availableWidth) return;
+      const wrap = wrapperRef.current;
+      if (!wrap || !fabricRef.current) return;
+      let displayWidth;
+      let displayHeight;
+      if (fullscreenRef.current) {
+        displayWidth = Math.floor(wrap.clientWidth);
+        displayHeight = Math.floor(wrap.clientHeight);
+      } else {
+        const availableWidth = wrap.clientWidth;
+        const top = wrap.getBoundingClientRect().top + window.scrollY;
+        const maxHeight = Math.max(360, window.innerHeight - top - 16);
+        const widthFromHeight = Math.floor((maxHeight * CANVAS_WIDTH) / CANVAS_HEIGHT);
+        displayWidth = Math.min(availableWidth, widthFromHeight, MAX_DISPLAY_WIDTH);
+        displayHeight = Math.round((displayWidth / CANVAS_WIDTH) * CANVAS_HEIGHT);
+      }
+      if (!displayWidth || !displayHeight) return;
 
-      const displayWidth = Math.min(CANVAS_WIDTH, availableWidth);
-      const displayHeight = Math.round(
-        (displayWidth / CANVAS_WIDTH) * CANVAS_HEIGHT
-      );
-
-      fabricRef.current.setDimensions(
-        { width: displayWidth, height: displayHeight },
-        { cssOnly: true }
-      );
+      const c = fabricRef.current;
+      const prevW = c.getWidth();
+      const prevH = c.getHeight();
+      pixelRatioRef.current = window.devicePixelRatio || 1;
+      if (prevW !== displayWidth || prevH !== displayHeight) {
+        c.setDimensions({ width: displayWidth, height: displayHeight });
+      }
+      if (!viewTouchedRef.current) {
+        fitView();
+      } else {
+        // Keep what the user was looking at centred after a resize
+        c.relativePan(
+          new fabric.Point((displayWidth - prevW) / 2, (displayHeight - prevH) / 2)
+        );
+      }
+      c.calcOffset();
+      c.requestRenderAll();
     };
+    updateSizeRef.current = updateDisplaySize;
+
+    // Dot grid behind the canvas follows pan and zoom (full screen only)
+    const syncGrid = () => {
+      const wrap = wrapperRef.current;
+      if (!wrap || !fullscreenRef.current) return;
+      const v = canvas.viewportTransform;
+      const size = Math.max(6, 24 * v[0]);
+      wrap.style.backgroundSize = `${size}px ${size}px`;
+      wrap.style.backgroundPosition = `${v[4]}px ${v[5]}px`;
+    };
+    canvas.on("after:render", syncGrid);
 
     updateDisplaySize();
     const observer = new ResizeObserver(updateDisplaySize);
     if (wrapperRef.current) {
       observer.observe(wrapperRef.current);
     }
+    window.addEventListener("resize", updateDisplaySize);
 
     // Canvas events for selection, layers, and undo history
     const handleSelection = () => syncSelection(canvas);
@@ -855,6 +967,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("keyup", handleKeyUp);
       observer.disconnect();
+      window.removeEventListener("resize", updateDisplaySize);
       canvas.dispose();
       fabricRef.current = null;
     };
@@ -1097,6 +1210,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         saveHistory(canvas);
 
         onError?.(null);
+        fitViewRef.current?.();
         onShapeLoaded?.(selectedShape);
       } catch (err) {
         if (!cancelled) {
@@ -1126,16 +1240,27 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   useEffect(() => {
     const canvas = fabricRef.current;
     if (!canvas) return;
-    if (Math.abs(canvas.getZoom() - zoom) < 0.005) return;
+    const base = baseScaleRef.current || 1;
+    if (Math.abs(canvas.getZoom() / base - zoom) < 0.005) return;
 
     if (zoom === 1) {
-      canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+      fitViewRef.current?.();
     } else {
-      const center = new fabric.Point(CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
-      canvas.zoomToPoint(center, zoom);
+      const center = new fabric.Point(canvas.getWidth() / 2, canvas.getHeight() / 2);
+      canvas.zoomToPoint(center, clampZoom(zoom) * base);
+      viewTouchedRef.current = true;
     }
     canvas.renderAll();
   }, [zoom]);
+
+  // 3b. Switch between the boxed AI Designer canvas and the full-screen Edit canvas
+  useEffect(() => {
+    fullscreenRef.current = fullscreen;
+    viewInsetsRef.current = viewInsets;
+    viewTouchedRef.current = false;
+    const id = requestAnimationFrame(() => updateSizeRef.current?.());
+    return () => cancelAnimationFrame(id);
+  }, [fullscreen, viewInsets]);
 
   // 4. Expose simple editor actions to the parent workspace
   useImperativeHandle(ref, () => ({
@@ -1597,11 +1722,124 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     resetView() {
       const canvas = fabricRef.current;
       if (!canvas) return;
-      canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+      fitViewRef.current?.();
       canvas.getObjects().forEach((obj) => obj.setCoords());
       canvas.calcOffset();
       canvas.renderAll();
-      onZoomChange?.(1);
+    },
+
+    // Images of each box panel (front, back, sides, top, bottom) for the 3D box preview.
+    // Returns null when the die-cut panels are not known yet.
+    getBoxFaces(maxSide = 420) {
+      const canvas = fabricRef.current;
+      const meta = dieCutMetaRef.current;
+      if (!canvas || !meta?.panels) return null;
+      const u = meta.unitScale || 1;
+      const vx = meta.panels.viewBox?.minX || 0;
+      const vy = meta.panels.viewBox?.minY || 0;
+      const toRect = (panel) => {
+        if (!panel || !panel.width || !panel.height) return null;
+        const w = panel.width * u * meta.scale;
+        const h = panel.height * u * meta.scale;
+        const cx = CANVAS_WIDTH / 2 + ((panel.x + panel.width / 2 - vx) * u - meta.svgCenterX) * meta.scale;
+        const cy = CANVAS_HEIGHT / 2 + ((panel.y + panel.height / 2 - vy) * u - meta.svgCenterY) * meta.scale;
+        return { left: cx - w / 2, top: cy - h / 2, width: w, height: h, cx };
+      };
+      const rects = {
+        front: toRect(meta.panels.front),
+        back: toRect(meta.panels.back),
+        left: toRect(meta.panels.leftSide),
+        right: toRect(meta.panels.rightSide),
+        top: toRect(meta.panels.topFlap),
+        bottom: toRect(meta.panels.bottomFlap),
+      };
+      if (!rects.front) return null;
+
+      const savedVpt = [...canvas.viewportTransform];
+      const active = canvas.getActiveObject();
+      const hidden = canvas
+        .getObjects()
+        .filter((o) => (o.isDieCut || o.isGuide) && o.visible);
+      hidden.forEach((o) => o.set("visible", false));
+      canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+
+      const multiplier = Math.min(3, maxSide / Math.max(rects.front.width, rects.front.height));
+      const images = {};
+      Object.entries(rects).forEach(([key, r]) => {
+        if (!r) return;
+        try {
+          images[key] = canvas.toDataURL({
+            format: "jpeg",
+            quality: 0.86,
+            multiplier,
+            left: r.left,
+            top: r.top,
+            width: r.width,
+            height: r.height,
+          });
+        } catch {
+          // Leave this face plain
+        }
+      });
+
+      // The whole flat design cut to the die-cut sheet, for the folded 3D box
+      // (components/Box3DViewer.js wraps it on the real panels and flaps).
+      let sheetUrl = null;
+      const sheetDieCut = canvas.getObjects().find((o) => o.isDieCut === true);
+      if (sheetDieCut) {
+        const sw = sheetDieCut.getScaledWidth();
+        const sh = sheetDieCut.getScaledHeight();
+        const sl = sheetDieCut.originX === "center" ? sheetDieCut.left - sw / 2 : sheetDieCut.left;
+        const st = sheetDieCut.originY === "center" ? sheetDieCut.top - sh / 2 : sheetDieCut.top;
+        const prevBg = canvas.backgroundColor;
+        canvas.backgroundColor = null;
+        try {
+          sheetUrl = canvas.toDataURL({
+            format: "png",
+            left: sl,
+            top: st,
+            width: sw,
+            height: sh,
+            multiplier: Math.min(4, 1600 / Math.max(1, sw)),
+          });
+        } catch {
+          sheetUrl = null;
+        }
+        canvas.backgroundColor = prevBg;
+      }
+
+      hidden.forEach((o) => o.set("visible", true));
+      canvas.setViewportTransform(savedVpt);
+      if (active) canvas.setActiveObject(active);
+      canvas.requestRenderAll();
+
+      // Proportions of the box, from the panel sizes (front = length x height)
+      const length = rects.front.width;
+      const height = rects.front.height;
+      const width = rects.left?.width || rects.right?.width || length * 0.4;
+      // Lid flap hinged on the back panel shows upside down on the flat sheet
+      const backCx = rects.back?.cx;
+      const lidOnBack =
+        rects.top && backCx !== undefined &&
+        Math.abs(rects.top.cx - backCx) < Math.abs(rects.top.cx - rects.front.cx);
+      // Real size in mm when the flat size is known
+      const dieCutObj = canvas.getObjects().find((o) => o.isDieCut === true);
+      const flatW = flatDimensionsRef.current?.width;
+      const mmPerPx = dieCutObj && flatW ? flatW / dieCutObj.getScaledWidth() : null;
+      return {
+        images,
+        dims: { length, width, height },
+        mm: mmPerPx
+          ? {
+              length: Math.round(length * mmPerPx),
+              width: Math.round(width * mmPerPx),
+              height: Math.round(height * mmPerPx),
+            }
+          : null,
+        topFlipped: Boolean(lidOnBack),
+        color: boxBgColorRef.current || "#FFFFFF",
+        sheetUrl,
+      };
     },
 
     async undo() {
@@ -1711,6 +1949,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       const dataUrl = canvas.toDataURL({
         format: "png",
         multiplier,
+        ...ARTBOARD_CROP,
       });
 
       // Restore die-cut & guide visibility, background, and user zoom
@@ -1746,6 +1985,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       let svgText = canvas.toSVG({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
+        viewBox: ARTBOARD,
       });
 
       // Restore canvas state
@@ -1792,6 +2032,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       const svgText = canvas.toSVG({
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
+        viewBox: ARTBOARD,
       });
 
       objects.forEach((obj, idx) => obj.set("visible", prevVis[idx]));
@@ -2234,7 +2475,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       guides.forEach((obj) => obj.set("visible", false));
       canvas.renderAll();
 
-      const thumb = canvas.toDataURL({ format: "png", multiplier: 0.45 });
+      const thumb = canvas.toDataURL({ format: "png", multiplier: 0.45, ...ARTBOARD_CROP });
 
       guides.forEach((obj, idx) => obj.set("visible", prevGuideVis[idx]));
       canvas.backgroundColor = prevBg;
@@ -2245,15 +2486,30 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   }));
 
   return (
-    <div ref={wrapperRef} className="w-full flex items-center justify-center">
-      {/* Light grid background behind the Fabric canvas */}
+    <div
+      ref={wrapperRef}
+      className={
+        fullscreen
+          ? "absolute inset-0 overflow-hidden pf-canvas-dots"
+          : "w-full flex items-center justify-center"
+      }
+    >
       <div
-        className="rounded-[12px] border border-primary/15 shadow-sm overflow-hidden bg-white"
-        style={{
-          backgroundImage:
-            "linear-gradient(to right, rgba(11, 70, 53, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(11, 70, 53, 0.06) 1px, transparent 1px)",
-          backgroundSize: "20px 20px",
-        }}
+        className={
+          fullscreen
+            ? "w-full h-full"
+            : "rounded-[12px] border border-primary/15 shadow-sm overflow-hidden bg-white"
+        }
+        style={
+          fullscreen
+            ? undefined
+            : {
+                // Light grid behind the design in AI Designer mode
+                backgroundImage:
+                  "linear-gradient(to right, rgba(11, 70, 53, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(11, 70, 53, 0.06) 1px, transparent 1px)",
+                backgroundSize: "20px 20px",
+              }
+        }
       >
         <canvas ref={canvasElRef} />
       </div>

@@ -43,3 +43,112 @@ button, a, input, textarea, select {
 h1, h2, h3, h4 {
   font-family: var(--font-poppins), system-ui, sans-serif;
 }
+
+/* ---------- Edit Mode: Figma-style full-screen canvas ---------- */
+/* Dot grid behind the canvas. EditorCanvas moves it with pan and zoom. */
+.pf-canvas-dots {
+  background-color: #f1f3f1;
+  background-image: radial-gradient(circle, rgba(11, 70, 53, 0.16) 1px, transparent 1.3px);
+  background-size: 24px 24px;
+}
+
+/* Floating tool cards that sit on top of the canvas */
+.pf-float {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(11, 70, 53, 0.1);
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(16, 24, 20, 0.06), 0 8px 24px -6px rgba(16, 24, 20, 0.16);
+  backdrop-filter: blur(10px);
+}
+
+/* Small tool buttons inside floating cards */
+.pf-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-width: 2.1rem;
+  height: 2.1rem;
+  padding: 0 0.55rem;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-primary);
+  transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
+  cursor: pointer;
+}
+.pf-tool:hover:not(:disabled) { background: rgba(11, 70, 53, 0.08); }
+.pf-tool:active:not(:disabled) { transform: scale(0.94); }
+.pf-tool:disabled { opacity: 0.35; cursor: not-allowed; }
+.pf-tool[aria-pressed="true"] { background: var(--color-primary); color: #fff; }
+.pf-tool:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+
+/* ---------- Small animations (respect "reduce motion") ---------- */
+/* These use the separate "scale"/"translate" properties so they never fight
+   with Tailwind's -translate-x-1/2 centring. */
+@keyframes pf-pop-in {
+  from { opacity: 0; scale: 0.96; }
+  to { opacity: 1; scale: 1; }
+}
+@keyframes pf-fade-up {
+  from { opacity: 0; translate: 0 14px; }
+  to { opacity: 1; translate: 0 0; }
+}
+@keyframes pf-float-y {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+@keyframes pf-shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+.pf-pop-in { animation: pf-pop-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.pf-fade-up { animation: pf-fade-up 520ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.pf-delay-1 { animation-delay: 80ms; }
+.pf-delay-2 { animation-delay: 160ms; }
+.pf-delay-3 { animation-delay: 240ms; }
+.pf-float-y { animation: pf-float-y 5s ease-in-out infinite; }
+.pf-lift { transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease; }
+.pf-lift:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -10px rgba(11, 70, 53, 0.35); }
+.pf-press { transition: transform 120ms ease; }
+.pf-press:active { transform: scale(0.97); }
+.pf-shimmer {
+  background: linear-gradient(90deg, rgba(11,70,53,0.06) 25%, rgba(11,70,53,0.14) 50%, rgba(11,70,53,0.06) 75%);
+  background-size: 200% 100%;
+  animation: pf-shimmer 1.4s linear infinite;
+}
+
+/* Range sliders (box size) */
+.pf-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--color-primary) var(--pf-fill, 50%), rgba(11, 70, 53, 0.14) var(--pf-fill, 50%));
+  cursor: pointer;
+}
+.pf-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--color-primary);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  transition: transform 120ms ease;
+}
+.pf-range::-webkit-slider-thumb:hover { transform: scale(1.15); }
+.pf-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2px solid var(--color-primary);
+}
+.pf-range:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-pop-in, .pf-fade-up, .pf-float-y, .pf-shimmer { animation: none !important; }
+  .pf-lift, .pf-lift:hover { transform: none; }
+}

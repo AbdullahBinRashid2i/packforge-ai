@@ -23,6 +23,67 @@ function computeHybridMultiplier(pdfWidthMm, pdfHeightMm) {
   return { multiplier: Math.max(1, rawMultiplier), capped: false, realDpi: 300 };
 }
 
+const PRINT_MARGIN_MM = 10; // white border around the box on the PDF page
+
+// Find where the die-cut lines sit on the 800x600 canvas (in canvas pixels)
+function measureDieCut(dieCutSvg) {
+  if (!dieCutSvg || typeof document === "undefined") return null;
+  const holder = document.createElement("div");
+  holder.style.cssText = "position:absolute;left:-10000px;top:0;width:800px;height:600px;";
+  holder.innerHTML = dieCutSvg;
+  document.body.appendChild(holder);
+  try {
+    const svgEl = holder.querySelector("svg");
+    if (!svgEl) return null;
+    const origin = svgEl.getBoundingClientRect();
+    // Only the solid cut lines (fabric writes hidden layers too, so skip everything else)
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    svgEl.querySelectorAll("path, line, polyline, polygon").forEach((el) => {
+      const style = el.getAttribute("style") || "";
+      if (getComputedStyle(el).visibility === "hidden") return;
+      if (!/stroke:\s*rgb\(27,\s*27,\s*27\)/.test(style)) return;
+      const r = el.getBoundingClientRect();
+      if (!r.width && !r.height) return;
+      minX = Math.min(minX, r.left - origin.left);
+      minY = Math.min(minY, r.top - origin.top);
+      maxX = Math.max(maxX, r.right - origin.left);
+      maxY = Math.max(maxY, r.bottom - origin.top);
+    });
+    if (!Number.isFinite(minX) || maxX - minX < 10 || maxY - minY < 10) return null;
+    return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+  } catch {
+    return null;
+  } finally {
+    holder.remove();
+  }
+}
+
+// Place the canvas on the PDF so the die-cut prints at its REAL size in mm.
+// (Before, the whole 800x600 canvas was squeezed onto a page of the flat size,
+// so the printed box came out about 30% too small.)
+function getTrueScaleLayout(dieCutSvg, flatWidthMm) {
+  const box = measureDieCut(dieCutSvg);
+  if (!box || !flatWidthMm) return null;
+  const pxPerMm = box.width / flatWidthMm;
+  const boxHeightMm = box.height / pxPerMm;
+  return {
+    pageW: Math.round((flatWidthMm + PRINT_MARGIN_MM * 2) * 10) / 10,
+    pageH: Math.round((boxHeightMm + PRINT_MARGIN_MM * 2) * 10) / 10,
+    drawW: CANVAS_W / pxPerMm,
+    drawH: CANVAS_H / pxPerMm,
+    offsetX: PRINT_MARGIN_MM - box.x / pxPerMm,
+    offsetY: PRINT_MARGIN_MM - box.y / pxPerMm,
+    // canvas multiplier that gives 300 DPI at real size, capped like before
+    multiplier: Math.min(
+      MAX_RASTER_SIDE / Math.max(CANVAS_W, CANVAS_H),
+      Math.max(1, 300 / 25.4 / pxPerMm)
+    ),
+  };
+}
+
 // Export modal: Hybrid 300 DPI PDF (default), Experimental Full Vector PDF, SVG, or 3x PNG
 export default function ExportModal({
   isOpen,
@@ -87,17 +148,24 @@ export default function ExportModal({
       await document.fonts.ready;
     }
 
-    const artworkDataUrl = onGetExportDataUrl?.(false, dpiInfo.multiplier);
+    const dieCutSvg = onGetDieCutSvg?.();
+    const trueScale = getTrueScaleLayout(dieCutSvg, pdfWidth);
+    const artworkDataUrl = onGetExportDataUrl?.(
+      false,
+      trueScale ? trueScale.multiplier : dpiInfo.multiplier
+    );
     if (!artworkDataUrl) {
       setErrorMsg("Could not prepare the artwork image. Please try again.");
       return false;
     }
 
-    const orientation = pdfWidth >= pdfHeight ? "landscape" : "portrait";
+    const pageW = trueScale ? trueScale.pageW : pdfWidth;
+    const pageH = trueScale ? trueScale.pageH : pdfHeight;
+    const orientation = pageW >= pageH ? "landscape" : "portrait";
     const pdf = new jsPDF({
       orientation,
       unit: "mm",
-      format: [pdfWidth, pdfHeight],
+      format: [pageW, pageH],
       compress: true,
     });
 
@@ -107,11 +175,10 @@ export default function ExportModal({
       creator: "PackForge AI",
     });
 
-    const { drawW, drawH, offsetX, offsetY } = getPdfPlacement();
+    const { drawW, drawH, offsetX, offsetY } = trueScale || getPdfPlacement();
     pdf.addImage(artworkDataUrl, "PNG", offsetX, offsetY, drawW, drawH);
 
     if (includeDieCut) {
-      const dieCutSvg = onGetDieCutSvg?.();
       if (dieCutSvg) {
         const parser = new DOMParser();
         const doc = parser.parseFromString(dieCutSvg, "image/svg+xml");
@@ -140,11 +207,14 @@ export default function ExportModal({
     const doc = parser.parseFromString(svgText, "image/svg+xml");
     const svgEl = doc.documentElement;
 
-    const orientation = pdfWidth >= pdfHeight ? "landscape" : "portrait";
+    const trueScale = getTrueScaleLayout(onGetDieCutSvg?.(), pdfWidth);
+    const pageW = trueScale ? trueScale.pageW : pdfWidth;
+    const pageH = trueScale ? trueScale.pageH : pdfHeight;
+    const orientation = pageW >= pageH ? "landscape" : "portrait";
     const pdf = new jsPDF({
       orientation,
       unit: "mm",
-      format: [pdfWidth, pdfHeight],
+      format: [pageW, pageH],
       compress: true,
     });
 
@@ -154,7 +224,7 @@ export default function ExportModal({
       creator: "PackForge AI",
     });
 
-    const { drawW, drawH, offsetX, offsetY } = getPdfPlacement();
+    const { drawW, drawH, offsetX, offsetY } = trueScale || getPdfPlacement();
     await svg2pdf(svgEl, pdf, {
       x: offsetX,
       y: offsetY,
@@ -308,7 +378,8 @@ export default function ExportModal({
 
           {format === "pdf" && (
             <div className="text-xs text-ink/75 bg-panel rounded-[12px] px-3 py-2 border border-primary/10">
-              PDF page size: <strong>{pdfWidth} x {pdfHeight} mm</strong>
+              Box flat size: <strong>{pdfWidth} x {pdfHeight} mm</strong>, printed at real size
+              with a {PRINT_MARGIN_MM} mm white border.
             </div>
           )}
 

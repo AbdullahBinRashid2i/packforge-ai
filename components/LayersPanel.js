@@ -1,5 +1,7 @@
 "use client";
 
+import Icon from "./ui/Icons";
+
 const FONT_OPTIONS = [
   "Inter",
   "Poppins",
@@ -34,6 +36,7 @@ export default function LayersPanel({
   onToggleVisible,
   onMoveLayer,
   onDeleteLayer,
+  floating = false,
 }) {
   const isText =
     selectedItem &&
@@ -52,7 +55,13 @@ export default function LayersPanel({
   };
 
   return (
-    <aside className="lg:col-span-3 order-3 bg-panel rounded-[12px] p-4 shadow-sm border border-primary/10 space-y-5">
+    <aside
+      className={
+        floating
+          ? "pf-float pf-pop-in h-full overflow-y-auto p-4 space-y-5"
+          : "lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto order-3 bg-panel rounded-[12px] p-4 shadow-sm border border-primary/10 space-y-5"
+      }
+    >
       {/* PROPERTIES */}
       <div>
         <h2 className="text-base font-semibold text-primary mb-2">
@@ -517,98 +526,84 @@ export default function LayersPanel({
 
       {/* LAYERS */}
       <div>
-        <h2 className="text-base font-semibold text-primary mb-2">Layers</h2>
-        <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
+        <h2 className="text-base font-semibold text-primary mb-2 flex items-center gap-2">
+          Layers
+          <span className="text-[11px] font-medium text-ink/50">{layers.length}</span>
+        </h2>
+        <ul className={`space-y-1 overflow-y-auto pr-1 ${floating ? "" : "max-h-[380px]"}`}>
           {layers.map((layer) => {
             const isSelected = selectedItem?.id === layer.id;
+            const btn =
+              "w-6 h-6 rounded-md flex items-center justify-center text-ink/55 hover:text-primary hover:bg-primary/10 transition cursor-pointer";
 
             return (
-              <div
+              <li
                 key={layer.id}
-                className={`bg-white rounded-[12px] p-2.5 border transition ${
+                className={`group flex items-center gap-1.5 rounded-[10px] pl-2.5 pr-1 py-1.5 border transition ${
                   isSelected
-                    ? "border-primary ring-2 ring-primary/20"
-                    : "border-primary/10"
-                }`}
+                    ? "bg-primary/10 border-primary/40"
+                    : "bg-white border-transparent hover:border-primary/15"
+                } ${layer.visible ? "" : "opacity-55"}`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onSelectLayer(layer.id)}
-                    disabled={layer.isDieCut || layer.locked}
-                    className={`text-left text-xs font-medium truncate flex-1 ${
-                      layer.isDieCut || layer.locked
-                        ? "text-ink/60 cursor-default"
-                        : "text-ink hover:text-primary cursor-pointer"
-                    }`}
-                    title={layer.layerName}
-                  >
-                    {layer.layerName}
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectLayer(layer.id)}
+                  disabled={layer.isDieCut || layer.locked}
+                  className={`text-left text-xs font-medium truncate flex-1 min-w-0 ${
+                    layer.isDieCut || layer.locked
+                      ? "text-ink/60 cursor-default"
+                      : "text-ink hover:text-primary cursor-pointer"
+                  }`}
+                  title={layer.layerName}
+                >
+                  {layer.layerName}
+                </button>
 
-                  {layer.isDieCut && (
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
-                      Locked
-                    </span>
-                  )}
-                </div>
+                {layer.isDieCut && (
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">
+                    Die-cut
+                  </span>
+                )}
 
-                {/* Layer controls */}
-                <div className="flex flex-wrap items-center gap-1.5 mt-2">
-                  <button
-                    type="button"
-                    onClick={() => onToggleVisible(layer.id)}
-                    className="px-2 py-1 rounded-lg bg-bg border border-primary/15 text-[11px] font-medium text-ink/80 hover:border-primary cursor-pointer"
-                  >
-                    {layer.visible ? "Hide" : "Show"}
-                  </button>
-
+                {/* Layer controls: icons, Figma style */}
+                <div className="flex items-center shrink-0">
                   {!layer.isDieCut && (
                     <>
+                      <button type="button" onClick={() => onMoveLayer(layer.id, "up")} className={`${btn} opacity-0 group-hover:opacity-100 focus:opacity-100`} title="Move layer up" aria-label={`Move ${layer.layerName} up`}>
+                        <Icon name="up" size={13} />
+                      </button>
+                      <button type="button" onClick={() => onMoveLayer(layer.id, "down")} className={`${btn} opacity-0 group-hover:opacity-100 focus:opacity-100`} title="Move layer down" aria-label={`Move ${layer.layerName} down`}>
+                        <Icon name="down" size={13} />
+                      </button>
+                      <button type="button" onClick={() => onDeleteLayer(layer.id)} className={`${btn} opacity-0 group-hover:opacity-100 focus:opacity-100 hover:!text-error hover:!bg-error/10`} title="Delete layer" aria-label={`Delete ${layer.layerName}`}>
+                        <Icon name="trash" size={13} />
+                      </button>
                       <button
                         type="button"
                         onClick={() => onToggleLock(layer.id)}
-                        className={`px-2 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
-                          layer.locked
-                            ? "bg-primary text-white border-primary"
-                            : "bg-bg border-primary/15 text-ink/80 hover:border-primary"
-                        }`}
+                        className={`${btn} ${layer.locked ? "!text-primary" : "opacity-0 group-hover:opacity-100 focus:opacity-100"}`}
+                        title={layer.locked ? "Unlock layer" : "Lock layer"}
+                        aria-label={layer.locked ? `Unlock ${layer.layerName}` : `Lock ${layer.layerName}`}
+                        aria-pressed={Boolean(layer.locked)}
                       >
-                        {layer.locked ? "Unlock" : "Lock"}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onMoveLayer(layer.id, "up")}
-                        className="px-2 py-1 rounded-lg bg-bg border border-primary/15 text-[11px] font-medium text-ink/80 hover:border-primary cursor-pointer"
-                        title="Move layer up"
-                      >
-                        Up
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onMoveLayer(layer.id, "down")}
-                        className="px-2 py-1 rounded-lg bg-bg border border-primary/15 text-[11px] font-medium text-ink/80 hover:border-primary cursor-pointer"
-                        title="Move layer down"
-                      >
-                        Down
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onDeleteLayer(layer.id)}
-                        className="px-2 py-1 rounded-lg bg-error/10 text-error text-[11px] font-medium hover:bg-error hover:text-white cursor-pointer"
-                      >
-                        Delete
+                        <Icon name={layer.locked ? "lock" : "unlock"} size={13} />
                       </button>
                     </>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => onToggleVisible(layer.id)}
+                    className={btn}
+                    title={layer.visible ? "Hide layer" : "Show layer"}
+                    aria-label={layer.visible ? `Hide ${layer.layerName}` : `Show ${layer.layerName}`}
+                  >
+                    <Icon name={layer.visible ? "eye" : "eyeOff"} size={13} />
+                  </button>
                 </div>
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       </div>
     </aside>
   );

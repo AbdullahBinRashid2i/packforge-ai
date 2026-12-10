@@ -7,30 +7,8 @@ import Button from "./ui/Button";
 import StatusMessage from "./ui/StatusMessage";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { PALETTES } from "../lib/palettes";
-
-const BOX_SHAPES = [
-  {
-    id: "tuck-top-box",
-    name: "Tuck-Top Box",
-    subtitle: "Classic biscuit & gift box",
-    svgUrl: "/templates/tuck-top-box.svg",
-    flatDimensions: { width: 280, height: 220, unit: "mm" },
-  },
-  {
-    id: "sleeve-box",
-    name: "Sleeve Box",
-    subtitle: "Wrap-around tray band",
-    svgUrl: "/templates/sleeve-box.svg",
-    flatDimensions: { width: 290, height: 150, unit: "mm" },
-  },
-  {
-    id: "flat-pouch",
-    name: "Flat Pouch",
-    subtitle: "Small snack or coffee pouch",
-    svgUrl: "/templates/flat-pouch.svg",
-    flatDimensions: { width: 180, height: 220, unit: "mm" },
-  },
-];
+import { BOX_SHAPES } from "../lib/boxShapes";
+import BoxSizeDesigner, { buildLocalDieCut, checkBoxSize } from "./BoxSizeDesigner";
 
 const AI_STYLES = ["Modern", "Festive", "Minimal", "Kids", "Premium"];
 const LIGHTING_PRESETS = [
@@ -48,10 +26,10 @@ export default function CreateWizard() {
 
   const [selectedShape, setSelectedShape] = useState(BOX_SHAPES[0]);
   const [flatDimensions, setFlatDimensions] = useState(BOX_SHAPES[0].flatDimensions);
-  const [useCustomSize, setUseCustomSize] = useState(false);
-  const [boxLength, setBoxLength] = useState("100");
-  const [boxWidth, setBoxWidth] = useState("50");
-  const [boxHeight, setBoxHeight] = useState("150");
+  // The preset the user picked (highlighted card) and its size in mm
+  const [baseShape, setBaseShape] = useState(BOX_SHAPES[0]);
+  const [sizeDims, setSizeDims] = useState(BOX_SHAPES[0].defaultSize);
+  const [sizeIsCustom, setSizeIsCustom] = useState(false);
   const [dieCutLoading, setDieCutLoading] = useState(false);
 
   const [logoDataUrl, setLogoDataUrl] = useState(null);
@@ -83,12 +61,34 @@ export default function CreateWizard() {
     reader.readAsDataURL(file);
   };
 
+  // Pick a preset die-cut: back to its normal size
+  const handlePickShape = (shape) => {
+    setBaseShape(shape);
+    setSelectedShape(shape);
+    setFlatDimensions(shape.flatDimensions);
+    setSizeDims(shape.defaultSize);
+    setSizeIsCustom(false);
+    setErrorMsg(null);
+  };
+
+  // Slider / mm box changed: redraw the die-cut right away when we can
+  const handleSizeChange = (dims) => {
+    setSizeDims(dims);
+    setSizeIsCustom(true);
+    const local = buildLocalDieCut(baseShape, dims);
+    if (local) {
+      setSelectedShape(local.shape);
+      setFlatDimensions(local.flatDimensions);
+    }
+  };
+
   const handleFetchCustomDieCut = async () => {
-    const l = Number(boxLength);
-    const w = Number(boxWidth);
-    const h = Number(boxHeight);
-    if (!Number.isFinite(l) || !Number.isFinite(w) || !Number.isFinite(h) || l < 20 || l > 500 || w < 20 || w > 500 || h < 20 || h > 500) {
-      setErrorMsg("Each box size must be between 20 mm and 500 mm.");
+    const l = Number(sizeDims.length);
+    const w = Number(sizeDims.width);
+    const h = Number(sizeDims.height);
+    const sizeError = checkBoxSize(baseShape, sizeDims);
+    if (sizeError) {
+      setErrorMsg(sizeError);
       return;
     }
     setErrorMsg(null);
@@ -97,7 +97,7 @@ export default function CreateWizard() {
       const res = await fetch("/api/diecut", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
-        body: JSON.stringify({ length: l, width: w, height: h }),
+        body: JSON.stringify({ length: l, width: w, height: h, boxType: baseShape?.boxType }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -107,9 +107,12 @@ export default function CreateWizard() {
       setSelectedShape({
         id: `custom-${l}x${w}x${h}`,
         name: `Custom ${l}x${w}x${h} mm`,
+        boxType: baseShape?.boxType,
         svgText: data.svgText,
+        defaultSize: { length: l, width: w, height: h },
       });
       setFlatDimensions(data.artworkDimensions || { width: 300, height: 240, unit: "mm" });
+      setSizeIsCustom(false);
     } catch {
       setErrorMsg("Die-cut service is busy. Please try again.");
     } finally {
@@ -222,102 +225,74 @@ export default function CreateWizard() {
               <h2 className="text-lg font-semibold text-primary">
                 1. Pick a box shape or size
               </h2>
-              <button
-                type="button"
-                onClick={() => setUseCustomSize((v) => !v)}
-                className="text-xs font-semibold text-primary underline cursor-pointer"
-              >
-                {useCustomSize ? "Use preset shapes" : "Enter custom size (mm)"}
-              </button>
+              <span className="text-[11px] text-ink/60">
+                Pick a die-cut, then drag the sliders or type exact mm.
+              </span>
             </div>
 
-            {!useCustomSize ? (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {BOX_SHAPES.map((shape) => {
-                  const active = selectedShape?.id === shape.id;
-                  return (
-                    <button
-                      key={shape.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedShape(shape);
-                        setFlatDimensions(shape.flatDimensions);
-                      }}
-                      className={`p-3 rounded-[12px] border text-left transition flex items-center gap-3 cursor-pointer ${
-                        active
-                          ? "bg-white border-primary ring-2 ring-primary/20 shadow-sm"
-                          : "bg-white/80 border-primary/10 hover:border-primary/40"
-                      }`}
-                    >
-                      <img
-                        src={shape.svgUrl}
-                        alt={shape.name}
-                        className="w-12 h-10 object-contain shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-primary truncate">
-                          {shape.name}
-                        </div>
-                        <div className="text-[11px] text-ink/65 truncate">
-                          {shape.subtitle}
-                        </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {BOX_SHAPES.map((shape) => {
+                const active = baseShape?.id === shape.id;
+                return (
+                  <button
+                    key={shape.id}
+                    type="button"
+                    onClick={() => handlePickShape(shape)}
+                    aria-pressed={active}
+                    className={`pf-lift p-3 rounded-[12px] border text-left flex items-center gap-3 cursor-pointer ${
+                      active
+                        ? "bg-white border-primary ring-2 ring-primary/20 shadow-sm"
+                        : "bg-white/80 border-primary/10 hover:border-primary/40"
+                    }`}
+                  >
+                    <img
+                      src={shape.svgUrl}
+                      alt=""
+                      className="w-12 h-10 object-contain shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-primary truncate">
+                        {shape.name}
                       </div>
-                    </button>
-                  );
-                })}
+                      <div className="text-[11px] text-ink/65 truncate">
+                        {shape.subtitle}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Custom size with live 3D box */}
+            <div className="bg-white rounded-[12px] p-4 border border-primary/10 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-primary">
+                  Box size <span className="font-normal text-ink/60">(custom die-cut)</span>
+                </h3>
+                <span className="text-[11px] text-ink/65">
+                  Using: <strong className="text-ink">{selectedShape.name}</strong>
+                  {flatDimensions && (
+                    <> · flat {flatDimensions.width} × {flatDimensions.height} mm</>
+                  )}
+                </span>
               </div>
-            ) : (
-              <div className="bg-white rounded-[12px] p-4 border border-primary/10 space-y-3">
-                <div className="grid grid-cols-3 gap-3">
-                  <label className="text-xs text-ink/75">
-                    Length (mm)
-                    <input
-                      type="number"
-                      min={20}
-                      max={500}
-                      value={boxLength}
-                      onChange={(e) => setBoxLength(e.target.value)}
-                      className="mt-1 w-full rounded-[12px] border border-primary/20 px-3 py-2 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs text-ink/75">
-                    Width (mm)
-                    <input
-                      type="number"
-                      min={20}
-                      max={500}
-                      value={boxWidth}
-                      onChange={(e) => setBoxWidth(e.target.value)}
-                      className="mt-1 w-full rounded-[12px] border border-primary/20 px-3 py-2 text-sm"
-                    />
-                  </label>
-                  <label className="text-xs text-ink/75">
-                    Height (mm)
-                    <input
-                      type="number"
-                      min={20}
-                      max={500}
-                      value={boxHeight}
-                      onChange={(e) => setBoxHeight(e.target.value)}
-                      className="mt-1 w-full rounded-[12px] border border-primary/20 px-3 py-2 text-sm"
-                    />
-                  </label>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs text-ink/70">
-                    Active: <strong>{selectedShape.name}</strong> ({flatDimensions.width} × {flatDimensions.height} mm)
+              <BoxSizeDesigner shape={baseShape} value={sizeDims} onChange={handleSizeChange} />
+              {!baseShape?.boxType && (
+                <div className="flex items-center justify-between gap-3 border-t border-primary/10 pt-3">
+                  <span className="text-[11px] text-ink/65">
+                    This die-cut comes from the die-cut service. Press the button to make it at your size.
                   </span>
                   <button
                     type="button"
-                    disabled={dieCutLoading}
+                    disabled={dieCutLoading || !sizeIsCustom}
                     onClick={handleFetchCustomDieCut}
-                    className="px-4 py-2 rounded-[12px] bg-primary text-white text-xs font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                    className="pf-press shrink-0 px-4 py-2 rounded-[12px] bg-primary text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
                   >
-                    {dieCutLoading ? "Fetching die-cut..." : "Load custom die-cut"}
+                    {dieCutLoading ? "Making die-cut..." : "Make die-cut at this size"}
                   </button>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </section>
 
           {/* STEP 2: OPTIONAL BRAND LOGO & PRODUCT PHOTO + LIGHTING */}
