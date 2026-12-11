@@ -9,6 +9,7 @@ import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { PALETTES } from "../lib/palettes";
 import { BOX_SHAPES } from "../lib/boxShapes";
 import BoxSizeDesigner, { buildLocalDieCut, checkBoxSize } from "./BoxSizeDesigner";
+import { validateImageFile, readImageAsDataUrl, UNREADABLE_IMAGE_MESSAGE } from "../lib/uploads";
 
 const AI_STYLES = ["Modern", "Festive", "Minimal", "Kids", "Premium"];
 const LIGHTING_PRESETS = [
@@ -45,20 +46,17 @@ export default function CreateWizard() {
   const [useMagicPrompt, setUseMagicPrompt] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
 
-  const readImageFile = (file, maxMb, onDone) => {
+  const readImageFile = (file, { maxMb, allowSvg, label }, onDone) => {
     if (!file) return;
-    if (file.size > maxMb * 1024 * 1024) {
-      setErrorMsg(`File is too large. Please pick an image under ${maxMb} MB.`);
+    const problem = validateImageFile(file, { maxMb, allowSvg, label });
+    if (problem) {
+      setErrorMsg(problem);
       return;
     }
     setErrorMsg(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        onDone(reader.result, file.name);
-      }
-    };
-    reader.readAsDataURL(file);
+    readImageAsDataUrl(file)
+      .then((url) => onDone(url, file.name))
+      .catch(() => setErrorMsg(UNREADABLE_IMAGE_MESSAGE));
   };
 
   // Pick a preset die-cut: back to its normal size
@@ -334,7 +332,7 @@ export default function CreateWizard() {
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = "";
-                    readImageFile(f, 2, (url, name) => {
+                    readImageFile(f, { maxMb: 2, allowSvg: true, label: "logo" }, (url, name) => {
                       setLogoDataUrl(url);
                       setLogoName(name);
                     });
@@ -383,7 +381,7 @@ export default function CreateWizard() {
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     e.target.value = "";
-                    readImageFile(f, 3, (url, name) => {
+                    readImageFile(f, { maxMb: 3, allowSvg: false, label: "product photo" }, (url, name) => {
                       setProductDataUrl(url);
                       setProductName(name);
                     });

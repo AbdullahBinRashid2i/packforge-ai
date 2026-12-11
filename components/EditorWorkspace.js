@@ -19,6 +19,7 @@ import {
 import { renderFrontOnly } from "../lib/layouts/front";
 import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
 import { BOX_SHAPES, getBoxShapeById } from "../lib/boxShapes";
+import { validateImageFile, readImageAsDataUrl, UNREADABLE_IMAGE_MESSAGE } from "../lib/uploads";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -30,8 +31,6 @@ const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
   ),
 });
 
-const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
-const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/svg+xml"];
 const AI_STYLES = ["Modern", "Festive", "Minimal", "Kids", "Premium"];
 
 export default function EditorWorkspace() {
@@ -316,31 +315,19 @@ export default function EditorWorkspace() {
     e.target.value = "";
     if (!file) return;
 
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    const validExt = ["png", "jpg", "jpeg", "svg"].includes(ext);
-
-    if (!ALLOWED_TYPES.includes(file.type) && !validExt) {
-      setErrorMsg("Please choose a PNG, JPG, or SVG file for your logo.");
-      return;
-    }
-
-    if (file.size > MAX_LOGO_BYTES) {
-      setErrorMsg("That file is too big. Please pick a logo under 2 MB.");
+    const problem = validateImageFile(file, { maxMb: 2, allowSvg: true, label: "logo" });
+    if (problem) {
+      setErrorMsg(problem);
       return;
     }
 
     setErrorMsg(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        canvasRef.current?.addLogo(reader.result, file.name);
+    readImageAsDataUrl(file)
+      .then((url) => {
+        canvasRef.current?.addLogo(url, file.name);
         setStatusMsg(`Added logo: ${file.name}`);
-      }
-    };
-    reader.onerror = () => {
-      setErrorMsg("Could not read that file. Please try another logo.");
-    };
-    reader.readAsDataURL(file);
+      })
+      .catch(() => setErrorMsg(UNREADABLE_IMAGE_MESSAGE));
   };
 
   const handleBackgroundChange = (color) => {
@@ -998,13 +985,15 @@ export default function EditorWorkspace() {
                   const f = e.target.files?.[0];
                   e.target.value = "";
                   if (!f) return;
-                  if (f.size > 2 * 1024 * 1024) {
-                    setErrorMsg("Logo must be under 2 MB.");
+                  const problem = validateImageFile(f, { maxMb: 2, allowSvg: true, label: "logo" });
+                  if (problem) {
+                    setErrorMsg(problem);
                     return;
                   }
-                  const r = new FileReader();
-                  r.onload = () => typeof r.result === "string" && setUserLogoUrl(r.result);
-                  r.readAsDataURL(f);
+                  setErrorMsg(null);
+                  readImageAsDataUrl(f)
+                    .then(setUserLogoUrl)
+                    .catch(() => setErrorMsg(UNREADABLE_IMAGE_MESSAGE));
                 }}
                 className="hidden"
               />
@@ -1030,13 +1019,15 @@ export default function EditorWorkspace() {
                   const f = e.target.files?.[0];
                   e.target.value = "";
                   if (!f) return;
-                  if (f.size > 3 * 1024 * 1024) {
-                    setErrorMsg("Product photo must be under 3 MB.");
+                  const problem = validateImageFile(f, { maxMb: 3, allowSvg: false, label: "product photo" });
+                  if (problem) {
+                    setErrorMsg(problem);
                     return;
                   }
-                  const r = new FileReader();
-                  r.onload = () => typeof r.result === "string" && setUserProductUrl(r.result);
-                  r.readAsDataURL(f);
+                  setErrorMsg(null);
+                  readImageAsDataUrl(f)
+                    .then(setUserProductUrl)
+                    .catch(() => setErrorMsg(UNREADABLE_IMAGE_MESSAGE));
                 }}
                 className="hidden"
               />
