@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import useEscapeKey from "./ui/useEscapeKey";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import Box3D from "./Box3D";
 
@@ -57,6 +58,8 @@ export default function PreviewModal({
     }
   }, [isOpen, boxImageUrl, dielineId]);
 
+  useEscapeKey(isOpen, onClose);
+
   if (!isOpen) return null;
 
   const scene =
@@ -91,11 +94,11 @@ export default function PreviewModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="preview-modal-title" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
       <div className="pf-pop-in bg-bg rounded-[12px] max-w-3xl w-full shadow-xl border border-primary/15 overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-white border-b border-primary/10 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-primary">Design Preview</h2>
+          <h2 id="preview-modal-title" className="text-lg font-bold text-primary">Design Preview</h2>
           <button
             type="button"
             onClick={onClose}

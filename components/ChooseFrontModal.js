@@ -1,6 +1,7 @@
 "use client";
 
 import { FRONT_ARCHETYPE_LABELS } from "../lib/layouts/chooseLayoutSpec";
+import useEscapeKey from "./ui/useEscapeKey";
 
 // Step V4 (Front First): "Choose your front" 3-option picker reusing 1 AI generation
 export default function ChooseFrontModal({
@@ -14,15 +15,17 @@ export default function ChooseFrontModal({
   onNewArtwork,
   onClose,
 }) {
+  useEscapeKey(isOpen, onClose);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div role="dialog" aria-modal="true" aria-labelledby="choose-front-title" className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div className="w-full max-w-4xl bg-bg rounded-[16px] border border-primary/20 shadow-xl p-5 sm:p-6 space-y-5 my-auto">
         {/* Header */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold text-primary">Choose your front</h2>
+            <h2 id="choose-front-title" className="text-xl font-bold text-primary">Choose your front</h2>
             <p className="text-xs text-ink/75 mt-0.5">
               Pick a front layout below. All 3 options reuse the same AI artwork (no extra AI cost), and the sides &amp; back will match automatically.
             </p>

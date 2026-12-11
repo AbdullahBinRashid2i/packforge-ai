@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import useEscapeKey from "./ui/useEscapeKey";
 import { jsPDF } from "jspdf";
 import { svg2pdf } from "svg2pdf.js";
 
@@ -114,6 +115,8 @@ export default function ExportModal({
       runCheck();
     }
   }, [isOpen, runCheck]);
+
+  useEscapeKey(isOpen, onClose);
 
   if (!isOpen) return null;
 
@@ -291,11 +294,11 @@ export default function ExportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div role="dialog" aria-modal="true" aria-labelledby="export-modal-title" className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-bg rounded-[12px] max-w-md w-full shadow-xl border border-primary/15 overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-white border-b border-primary/10 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-primary">Export Design</h2>
+          <h2 id="export-modal-title" className="text-lg font-bold text-primary">Export Design</h2>
           <button
             type="button"
             onClick={onClose}
