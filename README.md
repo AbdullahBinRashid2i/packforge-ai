@@ -1,39 +1,66 @@
 # PackForge AI
 
-PackForge AI is a Next.js App Router application for creating custom die-cut packaging, generating artwork, editing layers, previewing mockups and exporting print-ready designs.
+PackForge AI is a web app for designing printable packaging boxes. Pick a box shape and size, let AI design the artwork, edit text and logos on the real die-cut, check it in 3D, and download a print-ready PDF.
 
-## Product flow
+Built with Next.js (App Router), Tailwind CSS, Fabric.js, three.js, Supabase and OpenAI / Gemini.
 
-1. Choose a packaging template or custom dimensions in `/create`.
-2. Describe the product and generate an initial concept.
-3. Refine artwork, text, layers and lighting in `/editor`.
-4. Save and reopen work from `/projects`.
-5. Preview and export the final design.
+Team project for Web Technologies by **Abdullah Bin Rashid** and **Hammad Shahzad**.
 
-## Routes
+## How to run it
 
-| Route | Purpose |
-| --- | --- |
-| `/` | Landing page and authenticated navigation |
-| `/login` | Email/password and Google authentication |
-| `/signup` | Account creation and email confirmation guidance |
-| `/create` | Guided packaging setup |
-| `/editor` | AI and manual packaging editor |
-| `/projects` | Saved projects, search, rename and delete |
-
-## Local setup
+You need Node.js 22 or newer.
 
 ```bash
 npm install
-npm run dev
+cp .env.example .env.local   # then fill in the keys you have
+npm run dev                   # open http://localhost:3000
 ```
 
-Create `.env.local` from `.env.example` and add the Supabase URL and publishable key. Keep secrets out of Git. The app uses Supabase Auth and the `projects` table with row-level security so users can only access their own saved designs.
+The app works with no keys at all: AI and die-cut calls fall back to built-in sample designs and saved templates. Add keys to switch them on:
 
-## Quality conventions
+| Variable | What it does |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Login, sign up and saved projects |
+| `NEXT_PUBLIC_SITE_URL` | Your site address, used by Google login to come back |
+| `USE_MOCK_AI=false` + `OPENAI_API_KEY` (or `GEMINI_API_KEY`) | Real AI artwork |
+| `USE_MOCK_DIECUT=false` + `DIECUT_API_KEY` | Real die-cut templates API |
 
-- Every async action exposes loading, success and error feedback.
-- Destructive project actions require confirmation.
-- Shared UI primitives live in `components/ui`.
-- Production checks run with `npm run build` before pushing.
-- AI and export endpoints validate requests server-side as well as in the browser.
+Create the database table with [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL editor. Run `npm run build` before pushing to check that everything compiles.
+
+## Pages
+
+| Route | Purpose |
+| --- | --- |
+| `/` | Home page |
+| `/create` | Guided setup: box shape and size, logo, product photo, description |
+| `/editor` | The designer: AI Designer panel and full-screen Edit Mode |
+| `/projects` | Your saved designs (open, rename, delete, search) |
+| `/login`, `/signup` | Email/password and Google login |
+
+## What each folder does
+
+| Folder | Contents |
+| --- | --- |
+| `app/` | Pages and the API routes (`app/api/ai`, `diecut`, `mockup3d`, `relight`) |
+| `components/` | React parts: editor canvas, workspace, layers panel, export and preview windows, 3D box |
+| `components/ui/` | Small shared pieces: buttons, form fields, messages, icons, shape previews |
+| `lib/` | Logic without UI: AI service, die-cut service, palettes, fonts, patterns, upload checks, AI limit |
+| `lib/dielines/` | Draws printable die-cut shapes for any size in mm |
+| `lib/layouts/` | Builds the front, back and side panel designs |
+| `lib/security/` | Login check, rate limit and input checks for the API routes |
+| `lib/supabase/` | Supabase client for the browser |
+| `public/templates/` | Saved die-cut SVGs (cut lines solid, fold lines dashed) |
+| `public/samples/`, `public/mockups/` | Sample artwork for mock mode and box photos for the preview |
+| `supabase/` | Database table and security rules |
+| `docs/` | Demo notes ([How it works](docs/HOW_IT_WORKS.md)) and editor API notes |
+| `scripts/` | Helper script that rebuilds the template SVGs |
+
+## Security
+
+- API keys are only read on the server and are never sent to the browser.
+- AI and die-cut routes need a logged-in user, check input size, and are rate limited.
+- Supabase Row Level Security means a user can only read, change or delete their own projects.
+- Uploads accept PNG, JPG or SVG only, up to 2 MB for logos and 3 MB for product photos.
+- Each browser can make up to 10 AI generations per hour.
+
+Exported files are drafts. A print shop must check them before printing.
