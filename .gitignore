@@ -18,3 +18,6 @@ out/
 
 # Local die-cut cache
 .cache/
+
+# Local Claude Code skills (third-party, large)
+.claude/skills/
