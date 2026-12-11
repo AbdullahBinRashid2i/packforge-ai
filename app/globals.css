@@ -152,3 +152,19 @@ h1, h2, h3, h4 {
   .pf-pop-in, .pf-fade-up, .pf-float-y, .pf-shimmer { animation: none !important; }
   .pf-lift, .pf-lift:hover { transform: none; }
 }
+
+/* Box shape card previews: keep die-cut lines visible at thumbnail size */
+.pf-shape-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pf-shape-thumb svg {
+  width: 100%;
+  height: 100%;
+}
+.pf-shape-thumb svg * {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1px;
+  stroke: var(--color-primary);
+}

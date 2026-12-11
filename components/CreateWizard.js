@@ -4,6 +4,7 @@ import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Button from "./ui/Button";
+import ShapeThumb from "./ui/ShapeThumb";
 import StatusMessage from "./ui/StatusMessage";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { PALETTES } from "../lib/palettes";
@@ -228,7 +229,7 @@ export default function CreateWizard() {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {BOX_SHAPES.map((shape) => {
                 const active = baseShape?.id === shape.id;
                 return (
@@ -243,16 +244,12 @@ export default function CreateWizard() {
                         : "bg-white/80 border-primary/10 hover:border-primary/40"
                     }`}
                   >
-                    <img
-                      src={shape.svgUrl}
-                      alt=""
-                      className="w-12 h-10 object-contain shrink-0"
-                    />
+                    <ShapeThumb src={shape.svgUrl} className="w-12 h-10 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-primary truncate">
+                      <div className="text-sm font-semibold leading-snug text-primary">
                         {shape.name}
                       </div>
-                      <div className="text-[11px] text-ink/65 truncate">
+                      <div className="text-[11px] text-ink/65 line-clamp-2">
                         {shape.subtitle}
                       </div>
                     </div>

@@ -4,6 +4,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import LayersPanel from "./LayersPanel";
+import ShapeThumb from "./ui/ShapeThumb";
 import PreviewModal from "./PreviewModal";
 import ExportModal from "./ExportModal";
 import ChooseFrontModal from "./ChooseFrontModal";
@@ -913,11 +914,7 @@ export default function EditorWorkspace() {
                     }`}
                   >
                     <div className="w-14 h-12 rounded-lg bg-bg border border-primary/10 flex items-center justify-center p-1 shrink-0">
-                      <img
-                        src={shape.svgUrl}
-                        alt={shape.name}
-                        className="max-w-full max-h-full object-contain"
-                      />
+                      <ShapeThumb src={shape.svgUrl} className="w-full h-full" />
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-primary truncate">
