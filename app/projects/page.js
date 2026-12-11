@@ -17,7 +17,7 @@ export default function ProjectsPage() {
 
   async function loadProjects() {
     const supabase = getSupabaseBrowserClient();
-    if (!supabase) { setMessage("Supabase settings are missing in .env.local."); setLoading(false); return; }
+    if (!supabase) { setMessage("Saving projects is not set up yet. Add the Supabase URL and key to the environment settings."); setLoading(false); return; }
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) { router.replace("/login"); return; }
     const { data, error } = await supabase.from("projects").select("id,name,thumbnail,created_at,updated_at").order("updated_at", { ascending: false });
@@ -55,7 +55,7 @@ export default function ProjectsPage() {
     <main className="min-h-screen bg-bg text-ink">
       <header className="border-b border-primary/10 bg-white/90 px-5 py-4">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <Link href="/" className="text-xl font-bold text-primary">PackForge AI</Link>
+          <Link href="/" className="text-xl font-bold tracking-tight text-primary" style={{ fontFamily: "var(--font-poppins)" }}>PackForge AI</Link>
           <div className="flex items-center gap-2"><Link href="/editor" className="rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-white">New design</Link><Button variant="subtle" size="sm" onClick={logout}>Log out</Button></div>
         </div>
       </header>

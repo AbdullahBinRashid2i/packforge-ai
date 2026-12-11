@@ -81,10 +81,10 @@ export default function HomePage() {
             </Link>
             {user ? (
               <>
-                <Link href="/projects" className="hidden rounded-xl bg-panel px-3 py-2 font-semibold text-primary sm:inline-flex">
+                <Link href="/projects" className="inline-flex min-h-10 items-center rounded-xl bg-panel px-3 font-semibold text-primary">
                   Projects
                 </Link>
-                <Button type="button" variant="secondary" size="sm" onClick={handleLogout} className="hidden sm:inline-flex">
+                <Button type="button" variant="secondary" size="sm" onClick={handleLogout}>
                   Log out
                 </Button>
                 <span className="hidden xl:inline max-w-44 truncate text-xs text-ink/60" title={user.email}>
@@ -96,7 +96,7 @@ export default function HomePage() {
                 <Link href="/login" className="inline-flex min-h-10 items-center rounded-xl border border-primary/15 bg-white px-3 font-semibold text-primary">
                   Log in
                 </Link>
-                <Link href="/signup" className="hidden min-h-10 items-center rounded-xl bg-primary px-3 font-semibold text-white sm:inline-flex">
+                <Link href="/signup" className="inline-flex min-h-10 items-center rounded-xl bg-primary px-3 font-semibold text-white">
                   Sign up
                 </Link>
               </>

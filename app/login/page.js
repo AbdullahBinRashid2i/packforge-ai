@@ -31,7 +31,7 @@ export default function LoginPage() {
     setMessage("");
     const supabase = getSupabaseBrowserClient();
     if (!supabase) {
-      setMessage("Supabase settings are missing in .env.local.");
+      setMessage("Login is not set up yet. Add the Supabase URL and key to the environment settings.");
       return;
     }
 
@@ -50,7 +50,7 @@ export default function LoginPage() {
     setMessage("");
     const supabase = getSupabaseBrowserClient();
     if (!supabase) {
-      setMessage("Supabase settings are missing in .env.local.");
+      setMessage("Login is not set up yet. Add the Supabase URL and key to the environment settings.");
       return;
     }
     setBusy(true);
