@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getSupabaseBrowserClient } from "../../lib/supabase/browser";
+import { getSafeSession, getSupabaseBrowserClient } from "../../lib/supabase/browser";
 import Button from "../../components/ui/Button";
 import StatusMessage from "../../components/ui/StatusMessage";
 import SiteHeader from "../../components/site/SiteHeader";
@@ -20,7 +20,7 @@ export default function ProjectsPage() {
   async function loadProjects() {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) { setMessage("Saving projects is not set up yet. Add the Supabase URL and key to the environment settings."); setLoading(false); return; }
-    const { data: { session } } = await supabase.auth.getSession();
+    const session = await getSafeSession();
     if (!session) { router.replace("/login"); return; }
     supabase.rpc("my_plan").then(({ data }) => setPlan(data));
     const { data, error } = await supabase.from("projects").select("id,name,thumbnail,created_at,updated_at").order("updated_at", { ascending: false });

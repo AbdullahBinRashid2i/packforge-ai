@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getSupabaseBrowserClient } from "../../lib/supabase/browser";
+import { getSafeSession, getSupabaseBrowserClient } from "../../lib/supabase/browser";
 import StatusMessage from "../../components/ui/StatusMessage";
 import SiteHeader from "../../components/site/SiteHeader";
 import FacebookPost from "../../components/FacebookPost";
@@ -40,7 +40,7 @@ export default function PostPage() {
     (async () => {
       const supabase = getSupabaseBrowserClient();
       if (!supabase) { setMessage("Saving projects is not set up yet."); setLoading(false); return; }
-      const { data: { session } } = await supabase.auth.getSession();
+      const session = await getSafeSession();
       if (!session) { router.replace("/login"); return; }
       // posterCaption is null when the project has no saved poster
       const { data, error } = await supabase.from("projects").select("id,name,thumbnail,posterCaption:canvas_json->poster->>caption").order("updated_at", { ascending: false });

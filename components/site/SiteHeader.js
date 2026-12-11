@@ -6,7 +6,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { getSupabaseBrowserClient } from "../../lib/supabase/browser";
+import { getSafeSession, getSupabaseBrowserClient } from "../../lib/supabase/browser";
 import Logo from "./Logo";
 import PlanBadge from "./PlanBadge";
 import LanguageSwitcher from "../i18n/LanguageSwitcher";
@@ -29,7 +29,7 @@ export default function SiteHeader() {
   useEffect(() => {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setUser(data.session?.user || null));
+    getSafeSession().then((session) => setUser(session?.user || null));
     const { data: listener } = supabase.auth.onAuthStateChange((_e, session) => setUser(session?.user || null));
     return () => listener.subscription.unsubscribe();
   }, []);

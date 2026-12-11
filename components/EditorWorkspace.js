@@ -26,7 +26,7 @@ import {
   FRONT_ARCHETYPE_LABELS,
 } from "../lib/layouts/chooseLayoutSpec";
 import { renderFrontOnly } from "../lib/layouts/front";
-import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
+import { getSafeSession, getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
 import { BOX_SHAPES, SHAPE_GROUPS, getBoxShapeById, getShapesInGroup } from "../lib/boxShapes";
 import NutritionLabelForm from "./NutritionLabelForm";
 import { defaultNutrition } from "../lib/nutritionLabel";
@@ -208,8 +208,8 @@ export default function EditorWorkspace() {
     if (!supabase) return;
 
     let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (active) setUser(data.session?.user || null);
+    getSafeSession().then((session) => {
+      if (active) setUser(session?.user || null);
     });
 
     const params = new URLSearchParams(window.location.search);
