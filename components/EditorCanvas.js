@@ -21,9 +21,15 @@ import { BACK_REGISTRY, drawTopFlap } from "../lib/layouts/back";
 import { chooseLayoutSpec } from "../lib/layouts/chooseLayoutSpec";
 import { applyLightingFiltersToImage } from "../lib/layouts/lighting";
 import { createPatternLayer } from "../lib/patterns";
+import { applySceneLighting, getSceneLighting } from "../lib/sceneLighting";
 import {
   createPanelCenterGlow,
   createPaperGrainLayer,
+  buildShadow,
+  buildGradient,
+  normalizeStops,
+  DEFAULT_SHADOW,
+  DEFAULT_MERGE,
 } from "../lib/effects";
 import {
   makeId,
@@ -73,6 +79,17 @@ const CUSTOM_PROPS = [
   "lightingContrast",
   "lightingSaturation",
   "lightingHue",
+  "pfFill",
+  "pfShadow",
+  "pfBlur",
+  "pfTint",
+  "pfMerge",
+  "pfMergeFor",
+  "pfMergeRole",
+  "pfBoxLight",
+  "isSceneLight",
+  "rx",
+  "ry",
   "locked",
   "selectable",
   "evented",
@@ -84,6 +101,75 @@ const CUSTOM_PROPS = [
   "hasControls",
   "hasBorders",
 ];
+
+// Layers that are backgrounds or box parts: never shrink or move these to fit a panel
+const FIT_SKIP_FLAGS = [
+  "isDieCut",
+  "isBoxBg",
+  "isGuide",
+  "isArtworkBg",
+  "isBackgroundBand",
+  "isPatternLayer",
+  "isEffectLayer",
+  "isTextureLayer",
+];
+// After a new box size, keep the design of each panel inside that panel.
+// All the layers drawn for one panel (title, text, card, table, barcode...) are
+// shrunk together as one block if they are too big, then slid back inside, so the
+// layout stays the same, just smaller. Full-panel backgrounds are left alone.
+function fitPanelContent(objects, safe) {
+  if (!safe || !objects?.length) return;
+  const items = [];
+  objects.forEach((obj) => {
+    if (!obj || obj.locked) return;
+    if (FIT_SKIP_FLAGS.some((flag) => obj[flag])) return;
+    obj.setCoords();
+    const br = obj.getBoundingRect();
+    if (!br.width && !br.height) return;
+    // A shape that covers (almost) the whole panel is a background: don't count it
+    if (br.width >= safe.w * 0.9 && br.height >= safe.h * 0.9 && obj.type === "rect") return;
+    items.push({ obj, br });
+  });
+  if (items.length === 0) return;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  items.forEach(({ br }) => {
+    minX = Math.min(minX, br.left);
+    minY = Math.min(minY, br.top);
+    maxX = Math.max(maxX, br.left + br.width);
+    maxY = Math.max(maxY, br.top + br.height);
+  });
+  const blockW = Math.max(1, maxX - minX);
+  const blockH = Math.max(1, maxY - minY);
+  const shrink = Math.min(1, safe.w / blockW, safe.h / blockH);
+
+  // Where the block goes: same place if it already fits, else pulled inside the panel
+  const newW = blockW * shrink;
+  const newH = blockH * shrink;
+  let left = minX + (blockW - newW) / 2;
+  let top = minY + (blockH - newH) / 2;
+  left = Math.min(Math.max(left, safe.left), safe.right - newW);
+  top = Math.min(Math.max(top, safe.top), safe.bottom - newH);
+  if (newW > safe.w) left = safe.cx - newW / 2;
+  if (newH > safe.h) top = safe.cy - newH / 2;
+
+  if (shrink > 0.995 && Math.abs(left - minX) < 0.5 && Math.abs(top - minY) < 0.5) return;
+
+  items.forEach(({ obj }) => {
+    const c = obj.getCenterPoint();
+    const nx = left + (c.x - minX) * shrink;
+    const ny = top + (c.y - minY) * shrink;
+    obj.set({
+      scaleX: (obj.scaleX || 1) * shrink,
+      scaleY: (obj.scaleY || 1) * shrink,
+    });
+    obj.setPositionByOrigin(new fabric.Point(nx, ny), "center", "center");
+    obj.setCoords();
+  });
+}
 
 // Helper to recursively apply solid fill to SVG group backgrounds
 function applyFillRecursive(obj, color) {
@@ -103,6 +189,376 @@ function readFillRecursive(obj) {
   }
   return typeof obj.fill === "string" ? obj.fill : "#FFFFFF";
 }
+
+// ----- Style tools helpers (shadow, gradient, stroke, blend, blur) -----
+const FILLABLE_TYPES = ["i-text", "text", "textbox", "rect", "circle", "ellipse", "triangle", "polygon", "path", "group"];
+
+// Fill every child of an SVG group with the same paint (gradient sized per child)
+function applyPaintRecursive(obj, makePaint) {
+  if (!obj) return;
+  if (typeof obj.getObjects === "function") {
+    obj.getObjects().forEach((child) => applyPaintRecursive(child, makePaint));
+    obj.set("dirty", true);
+  } else if (obj.fill !== null && obj.fill !== "" && obj.fill !== "none") {
+    obj.set("fill", makePaint(obj));
+  }
+}
+
+function applyStrokeRecursive(obj, color, width) {
+  if (!obj) return;
+  if (typeof obj.getObjects === "function") {
+    obj.getObjects().forEach((child) => applyStrokeRecursive(child, color, width));
+    obj.set("dirty", true);
+  } else {
+    obj.set({ stroke: width > 0 ? color : null, strokeWidth: width, paintFirst: "stroke", strokeLineJoin: "round" });
+  }
+}
+
+// Read back what the style card needs from a Fabric object
+function readStyle(obj) {
+  const sh = obj.shadow;
+  const saved = obj.pfShadow || null;
+  const fill = obj.fill;
+  const pf = obj.pfFill || null;
+  let fillMode = "solid";
+  if (pf && (pf.mode === "linear" || pf.mode === "radial")) fillMode = pf.mode;
+  else if (fill && typeof fill === "object" && fill.type) fillMode = fill.type === "radial" ? "radial" : "linear";
+  let stops = pf?.stops;
+  if (!stops && fill && typeof fill === "object" && Array.isArray(fill.colorStops)) {
+    stops = fill.colorStops.map((c) => ({ color: c.color, offset: c.offset }));
+  }
+  const firstChild = typeof obj.getObjects === "function" ? obj.getObjects()[0] : null;
+  const strokeSrc = firstChild || obj;
+  return {
+    fillMode,
+    gradient: {
+      angle: pf?.angle ?? 0,
+      stops: normalizeStops(stops || ["#4B32C3", "#D63A7A"]),
+    },
+    shadow: sh
+      ? {
+          enabled: true,
+          color: saved?.color || "#000000",
+          opacity: saved?.opacity ?? DEFAULT_SHADOW.opacity,
+          blur: sh.blur ?? 0,
+          x: sh.offsetX ?? 0,
+          y: sh.offsetY ?? 0,
+        }
+      : { enabled: false, ...DEFAULT_SHADOW, ...(saved || {}) },
+    strokeColor: typeof strokeSrc.stroke === "string" ? strokeSrc.stroke : "#FFFFFF",
+    strokeWidth: strokeSrc.stroke ? strokeSrc.strokeWidth ?? 0 : 0,
+    blendMode: obj.globalCompositeOperation || "source-over",
+    cornerRadius: obj.type === "rect" ? obj.rx || 0 : null,
+    imageBlur: obj.pfBlur || 0,
+    canFill: FILLABLE_TYPES.includes(obj.type),
+  };
+}
+
+// Rebuild an image's filters: lighting first, then blur
+function rebuildImageFilters(img) {
+  applyLightingFiltersToImage(img, {
+    brightness: img.lightingBrightness || 0,
+    contrast: img.lightingContrast || 0,
+    saturation: img.lightingSaturation || 0,
+    hue: img.lightingHue || 0,
+  });
+  if (img.pfTint && img.pfTint.alpha > 0) {
+    img.filters = [
+      ...(img.filters || []),
+      new fabric.filters.BlendColor({ color: img.pfTint.color, mode: "tint", alpha: img.pfTint.alpha }),
+    ];
+    img.applyFilters();
+  }
+  const blur = Number(img.pfBlur || 0);
+  if (blur > 0) {
+    img.filters = [...(img.filters || []), new fabric.filters.Blur({ blur })];
+    img.applyFilters();
+  }
+}
+
+// Star / badge outline, centred on 0,0
+function starPoints(points, outer, inner) {
+  const pts = [];
+  for (let i = 0; i < points * 2; i++) {
+    const r = i % 2 === 0 ? outer : inner;
+    const a = (Math.PI * i) / points - Math.PI / 2;
+    pts.push({ x: Math.cos(a) * r, y: Math.sin(a) * r });
+  }
+  return pts;
+}
+
+
+// ----- "Merge into design": make a product photo look lit by the box -----
+// The photo gets helper layers that follow it: a glow behind it, a soft
+// ground shadow, a light/shade layer and an edge colour blend clipped to the
+// product's own shape, plus a colour-match tint and a shadow cast away from
+// the light. All helpers carry pfMergeFor = the photo's id.
+const LIGHT_DIRS = {
+  left: { x: -1, y: 0 },
+  right: { x: 1, y: 0 },
+  top: { x: 0, y: -1 },
+  front: { x: -0.55, y: -0.8 },
+};
+
+// light = "left" | "right" | "top" | "front" or an angle in degrees
+// (where the light comes FROM: 180 = left, -90 = top, 0 = right)
+function lightDirOf(light) {
+  if (typeof light === "number" && Number.isFinite(light)) {
+    const a = (light * Math.PI) / 180;
+    return { x: Math.cos(a), y: Math.sin(a) };
+  }
+  return LIGHT_DIRS[light] || LIGHT_DIRS.front;
+}
+
+function mixHex(a, b, t) {
+  const pa = parseInt(a.slice(1), 16);
+  const pb = parseInt(b.slice(1), 16);
+  const ch = (n, sh) => (n >> sh) & 255;
+  const m = (sh) => Math.round(ch(pa, sh) + (ch(pb, sh) - ch(pa, sh)) * t);
+  return "#" + [m(16), m(8), m(0)].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+function rgbaHex(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${Math.max(0, Math.min(1, a)).toFixed(3)})`;
+}
+
+// Average colour of the design right around the photo (photo hidden)
+function sampleSurroundColor(canvas, img) {
+  try {
+    const r = img.getBoundingRect();
+    const pad = Math.max(12, Math.max(r.width, r.height) * 0.25);
+    const area = {
+      left: Math.max(0, r.left - pad),
+      top: Math.max(0, r.top - pad),
+      width: Math.min(CANVAS_WIDTH, r.width + pad * 2),
+      height: Math.min(CANVAS_HEIGHT, r.height + pad * 2),
+    };
+    const hidden = canvas.getObjects().filter((o) => (o === img || o.pfMergeFor === img.id || o.isGuide || o.isDieCut) && o.visible);
+    hidden.forEach((o) => o.set("visible", false));
+    const savedVpt = [...canvas.viewportTransform];
+    canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+    const el = canvas.toCanvasElement(0.2, area);
+    canvas.setViewportTransform(savedVpt);
+    hidden.forEach((o) => o.set("visible", true));
+    const data = el.getContext("2d").getImageData(0, 0, el.width, el.height).data;
+    let rr = 0, gg = 0, bb = 0, n = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 200) continue;
+      rr += data[i]; gg += data[i + 1]; bb += data[i + 2]; n++;
+    }
+    if (!n) return null;
+    return "#" + [rr / n, gg / n, bb / n].map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+  } catch {
+    return null;
+  }
+}
+
+function copyTransform(target, img) {
+  target.set({
+    left: img.left,
+    top: img.top,
+    originX: img.originX,
+    originY: img.originY,
+    angle: img.angle || 0,
+    flipX: img.flipX,
+    flipY: img.flipY,
+  });
+}
+
+// Move / resize the helper layers so they sit on the photo again
+function layoutMergeLayers(canvas, img) {
+  if (!img || !img.pfMerge) return;
+  const helpers = canvas.getObjects().filter((o) => o.pfMergeFor === img.id);
+  if (!helpers.length) return;
+  const c = img.getCenterPoint();
+  const w = img.getScaledWidth();
+  const h = img.getScaledHeight();
+  helpers.forEach((o) => {
+    if (o.pfMergeRole === "glow") {
+      const size = Math.max(w, h) * 1.8;
+      o.set({ width: size, height: size, left: c.x, top: c.y, originX: "center", originY: "center", scaleX: 1, scaleY: 1 });
+      o.fill.coords = { x1: size / 2, y1: size / 2, r1: 0, x2: size / 2, y2: size / 2, r2: size / 2 };
+    } else if (o.pfMergeRole === "ground") {
+      const gw = w * 1.05;
+      const gh = Math.max(8, h * 0.12);
+      // square with a round fade, squashed flat = soft oval shadow
+      o.set({ width: gw, height: gw, left: c.x, top: c.y + h / 2 - gh * 0.3, originX: "center", originY: "center", scaleX: 1, scaleY: gh / gw });
+      o.fill.coords = { x1: gw / 2, y1: gw / 2, r1: 0, x2: gw / 2, y2: gw / 2, r2: gw / 2 };
+    } else {
+      // light & edge layers: same size and transform as the photo
+      o.set({ width: img.width, height: img.height, scaleX: img.scaleX, scaleY: img.scaleY });
+      copyTransform(o, img);
+      if (o.clipPath) {
+        o.clipPath.set({ scaleX: img.scaleX, scaleY: img.scaleY });
+        copyTransform(o.clipPath, img);
+      }
+    }
+    o.set("dirty", true);
+    o.setCoords();
+  });
+}
+
+function removeMergeLayers(canvas, imgId) {
+  canvas.getObjects().filter((o) => o.pfMergeFor === imgId).forEach((o) => canvas.remove(o));
+}
+
+async function buildMergeLayers(canvas, img, settings) {
+  const m = { ...DEFAULT_MERGE, ...settings };
+  removeMergeLayers(canvas, img.id);
+
+  const surround = sampleSurroundColor(canvas, img) || "#808080";
+  const dir = lightDirOf(m.light);
+  const lightColor = "#FFF4E0";
+  const glowColor = mixHex(surround, "#FFFFFF", 0.55);
+  const helperBase = {
+    pfMergeFor: img.id,
+    isEffectLayer: true,
+    locked: true,
+    selectable: false,
+    evented: false,
+    hasControls: false,
+    hasBorders: false,
+    excludeFromExport: false,
+  };
+
+  // Colour match (tint the photo toward the box colours) + cast shadow away from the light
+  img.set("pfTint", m.colorMatch > 0 ? { color: surround, alpha: m.colorMatch * 0.4 } : null);
+  rebuildImageFilters(img);
+  const reach = Math.max(img.getScaledWidth(), img.getScaledHeight());
+  img.set(
+    "shadow",
+    new fabric.Shadow({
+      color: `rgba(0,0,0,${(0.2 + m.strength * 0.35).toFixed(2)})`,
+      blur: Math.round(reach * 0.08),
+      offsetX: Math.round(-dir.x * reach * 0.04 * (0.5 + m.strength)),
+      offsetY: Math.round(-dir.y * reach * 0.04 * (0.5 + m.strength)) + Math.round(reach * 0.015),
+    })
+  );
+
+  const imgIndex = canvas.getObjects().indexOf(img);
+  const below = [];
+  const above = [];
+
+  // AI designs already draw a "Light: Glow" behind the product: don't add a second one
+  const hasAiGlow = canvas.getObjects().some((o) => o.layerName === "Light: Glow");
+  if (m.glow > 0 && !hasAiGlow) {
+    below.push(
+      new fabric.Rect({
+        ...helperBase,
+        id: makeId(),
+        layerName: "Product glow",
+        pfMergeRole: "glow",
+        width: 10,
+        height: 10,
+        fill: new fabric.Gradient({
+          type: "radial",
+          coords: { x1: 5, y1: 5, r1: 0, x2: 5, y2: 5, r2: 5 },
+          colorStops: [
+            { offset: 0, color: rgbaHex(glowColor, 0.85 * m.glow) },
+            { offset: 0.45, color: rgbaHex(glowColor, 0.35 * m.glow) },
+            { offset: 1, color: rgbaHex(glowColor, 0) },
+          ],
+        }),
+        clipPath: img.clipPath ? await img.clipPath.clone() : null,
+      })
+    );
+  }
+  // AI designs already draw a "Product Shadow" under the product
+  const hasAiGround = canvas.getObjects().some((o) => o.layerName === "Product Shadow");
+  if (m.ground > 0 && !hasAiGround) {
+    below.push(
+      new fabric.Rect({
+        ...helperBase,
+        id: makeId(),
+        layerName: "Product ground shadow",
+        pfMergeRole: "ground",
+        width: 10,
+        height: 10,
+        fill: new fabric.Gradient({
+          type: "radial",
+          coords: { x1: 5, y1: 5, r1: 0, x2: 5, y2: 5, r2: 5 },
+          colorStops: [
+            { offset: 0, color: `rgba(0,0,0,${(0.55 * m.ground).toFixed(3)})` },
+            { offset: 0.6, color: `rgba(0,0,0,${(0.18 * m.ground).toFixed(3)})` },
+            { offset: 1, color: "rgba(0,0,0,0)" },
+          ],
+        }),
+        clipPath: img.clipPath ? await img.clipPath.clone() : null,
+      })
+    );
+  }
+
+  const makeShapeClip = async () => {
+    const clip = await img.clone();
+    clip.set({ shadow: null, clipPath: null, absolutePositioned: true, opacity: 1 });
+    return clip;
+  };
+
+  if (m.strength > 0) {
+    const w = img.width;
+    const h = img.height;
+    const half = Math.abs((w / 2) * dir.x) + Math.abs((h / 2) * dir.y);
+    const len = Math.hypot(dir.x, dir.y) || 1;
+    const dx = dir.x / len;
+    const dy = dir.y / len;
+    above.push(
+      new fabric.Rect({
+        ...helperBase,
+        id: makeId(),
+        layerName: "Product light",
+        pfMergeRole: "light",
+        width: w,
+        height: h,
+        globalCompositeOperation: "soft-light",
+        fill: new fabric.Gradient({
+          type: "linear",
+          coords: { x1: w / 2 + dx * half, y1: h / 2 + dy * half, x2: w / 2 - dx * half, y2: h / 2 - dy * half },
+          colorStops: [
+            { offset: 0, color: rgbaHex(lightColor, 0.9 * m.strength) },
+            { offset: 0.45, color: rgbaHex(lightColor, 0) },
+            { offset: 1, color: `rgba(0,0,0,${(0.85 * m.strength).toFixed(3)})` },
+          ],
+        }),
+        clipPath: await makeShapeClip(),
+      })
+    );
+  }
+  if (m.edge > 0) {
+    const w = img.width;
+    const h = img.height;
+    const r = Math.hypot(w, h) / 2;
+    above.push(
+      new fabric.Rect({
+        ...helperBase,
+        id: makeId(),
+        layerName: "Product edge blend",
+        pfMergeRole: "edge",
+        width: w,
+        height: h,
+        fill: new fabric.Gradient({
+          type: "radial",
+          coords: { x1: w / 2, y1: h / 2, r1: 0, x2: w / 2, y2: h / 2, r2: r },
+          colorStops: [
+            { offset: 0, color: rgbaHex(surround, 0) },
+            { offset: 0.5, color: rgbaHex(surround, 0) },
+            { offset: 1, color: rgbaHex(surround, 0.9 * m.edge) },
+          ],
+        }),
+        clipPath: await makeShapeClip(),
+      })
+    );
+  }
+
+  below.forEach((o, i) => canvas.insertAt(imgIndex + i, o));
+  const newIndex = canvas.getObjects().indexOf(img);
+  above.forEach((o, i) => canvas.insertAt(newIndex + 1 + i, o));
+  img.set("pfMerge", m);
+  layoutMergeLayers(canvas, img);
+}
+
+// ----- Box lighting: one soft light layer over the whole printed sheet -----
+const LIGHT_TONES = { warm: "#FFE3B3", neutral: "#FFFFFF", cool: "#D5E6FF" };
 
 // Client-only Fabric.js canvas component (must be loaded with ssr: false)
 const EditorCanvas = forwardRef(function EditorCanvas(
@@ -150,6 +606,8 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   const viewTouchedRef = useRef(false);
   const updateSizeRef = useRef(null);
   const fitViewRef = useRef(null);
+  const styleHistoryTimerRef = useRef(null);
+  const mergeQueueRef = useRef(Promise.resolve());
 
   useEffect(() => {
     lastShapeRef.current = selectedShape;
@@ -394,6 +852,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       // Dispatch Front, Sides, Back, and Top Flap to the layout registries
       const frontDraw =
         FRONT_REGISTRY[layoutSpec.frontArchetype] || FRONT_REGISTRY.heroCenter;
+      let drawnFrom = canvas.getObjects().length;
       await frontDraw(canvas, {
         panel: front,
         safe: frontSafe,
@@ -407,9 +866,11 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         clipFactory: createDieCutClipPath,
         boxRect,
       });
+      fitPanelContent(canvas.getObjects().slice(drawnFrom), frontSafe);
 
       const leftDraw =
         SIDE_REGISTRY[layoutSpec.sideStyleLeft] || SIDE_REGISTRY.stripeVertical;
+      drawnFrom = canvas.getObjects().length;
       await leftDraw(canvas, {
         panel: leftSide,
         safe: leftSafe,
@@ -425,9 +886,11 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         clipFactory: createDieCutClipPath,
         boxRect,
       });
+      fitPanelContent(canvas.getObjects().slice(drawnFrom), leftSafe);
 
       const rightDraw =
         SIDE_REGISTRY[layoutSpec.sideStyleRight] || SIDE_REGISTRY.stripeVertical;
+      drawnFrom = canvas.getObjects().length;
       await rightDraw(canvas, {
         panel: rightSide,
         safe: rightSafe,
@@ -443,9 +906,11 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         clipFactory: createDieCutClipPath,
         boxRect,
       });
+      fitPanelContent(canvas.getObjects().slice(drawnFrom), rightSafe);
 
       const backDraw =
         BACK_REGISTRY[layoutSpec.backStyle] || BACK_REGISTRY.centeredCard;
+      drawnFrom = canvas.getObjects().length;
       await backDraw(canvas, {
         panel: back,
         safe: backSafe,
@@ -459,7 +924,9 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         clipFactory: createDieCutClipPath,
         boxRect,
       });
+      fitPanelContent(canvas.getObjects().slice(drawnFrom), backSafe);
 
+      drawnFrom = canvas.getObjects().length;
       await drawTopFlap(canvas, {
         panel: topFlap,
         safe: topFlapSafe,
@@ -473,6 +940,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         clipFactory: createDieCutClipPath,
         boxRect,
       });
+      fitPanelContent(canvas.getObjects().slice(drawnFrom), topFlapSafe);
 
       // Step V2: Box-wide paper grain overlay (opacity 0.04 - 0.07, blend multiply)
       const grainLayer = await createPaperGrainLayer(boxRect, {
@@ -668,6 +1136,8 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         contrast: active.lightingContrast ?? 0,
         saturation: active.lightingSaturation ?? 0,
         hue: active.lightingHue ?? 0,
+        style: readStyle(active),
+        merge: active.type === "image" ? active.pfMerge || null : undefined,
       });
     },
     [onSelectionChange]
@@ -733,21 +1203,22 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       const ins = fullscreenRef.current
         ? { top: 0, right: 0, bottom: 0, left: 0, ...(viewInsetsRef.current || {}) }
         : { top: 0, right: 0, bottom: 0, left: 0 };
-      if (fullscreenRef.current) {
-        pad = 40;
+      // Both modes fit the die-cut itself, so the design fills the view
+      {
+        pad = fullscreenRef.current ? 40 : 24;
         const dc = canvas.getObjects().find((o) => o.isDieCut === true);
         if (dc) {
           const br = dc.getBoundingRect();
           rect = { left: br.left, top: br.top, width: br.width, height: br.height };
+        } else {
+          rect = { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
         }
-      } else {
-        rect = { left: 0, top: 0, width: CANVAS_WIDTH, height: CANVAS_HEIGHT };
       }
       const availW = Math.max(80, W - ins.left - ins.right - pad * 2);
       const availH = Math.max(80, H - ins.top - ins.bottom - pad * 2);
       const s = Math.min(availW / rect.width, availH / rect.height);
       // Remember the fit scale: this is what the toolbar shows as 100%
-      baseScaleRef.current = fullscreenRef.current ? s : W / CANVAS_WIDTH;
+      baseScaleRef.current = s;
       const tx = ins.left + pad + (availW - rect.width * s) / 2 - rect.left * s;
       const ty = ins.top + pad + (availH - rect.height * s) / 2 - rect.top * s;
       canvas.setViewportTransform([s, 0, 0, s, tx, ty]);
@@ -853,12 +1324,13 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         displayWidth = Math.floor(wrap.clientWidth);
         displayHeight = Math.floor(wrap.clientHeight);
       } else {
-        const availableWidth = wrap.clientWidth;
+        // AI Designer: use all the space the page gives (full width, down to
+        // the bottom of the window), not a small fixed 4:3 board
+        const availableWidth = Math.floor(wrap.clientWidth);
         const top = wrap.getBoundingClientRect().top + window.scrollY;
-        const maxHeight = Math.max(360, window.innerHeight - top - 16);
-        const widthFromHeight = Math.floor((maxHeight * CANVAS_WIDTH) / CANVAS_HEIGHT);
-        displayWidth = Math.min(availableWidth, widthFromHeight, MAX_DISPLAY_WIDTH);
-        displayHeight = Math.round((displayWidth / CANVAS_WIDTH) * CANVAS_HEIGHT);
+        const maxHeight = Math.max(420, window.innerHeight - top - 56);
+        displayWidth = Math.min(availableWidth, MAX_DISPLAY_WIDTH);
+        displayHeight = Math.min(Math.floor(maxHeight), Math.round(displayWidth * 1.1));
       }
       if (!displayWidth || !displayHeight) return;
 
@@ -918,6 +1390,21 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     canvas.on("selection:created", handleSelection);
     canvas.on("selection:updated", handleSelection);
     canvas.on("selection:cleared", handleSelection);
+    const handleFollow = (e) => {
+      const t = e.target;
+      if (t && t.pfMerge) layoutMergeLayers(canvas, t);
+    };
+    const handleRemoved = (e) => {
+      const t = e.target;
+      if (isRestoringRef.current || !t || !t.pfMerge) return;
+      if (canvas.getObjects().includes(t)) return;
+      removeMergeLayers(canvas, t.id);
+    };
+    canvas.on("object:moving", handleFollow);
+    canvas.on("object:scaling", handleFollow);
+    canvas.on("object:rotating", handleFollow);
+    canvas.on("object:modified", handleFollow);
+    canvas.on("object:removed", handleRemoved);
     canvas.on("object:modified", handleModified);
     canvas.on("text:changed", handleTextChanged);
     canvas.on("text:editing:exited", handleModified);
@@ -1134,6 +1621,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         }
 
         maskTemplateRef.current = maskGroup;
+        const prevMeta = dieCutMetaRef.current;
         dieCutMetaRef.current = {
           scale,
           unitScale,
@@ -1166,6 +1654,36 @@ const EditorCanvas = forwardRef(function EditorCanvas(
           dirty: true,
         });
         canvas.add(boxBg);
+
+        // The user's own layers (text, images, shapes they added): move and resize them
+        // with the box, so a smaller or bigger box keeps them in the same place on it.
+        if (
+          prevMeta?.boxW &&
+          prevMeta?.boxH &&
+          (Math.abs(prevMeta.boxW - boxW) > 0.5 || Math.abs(prevMeta.boxH - boxH) > 0.5)
+        ) {
+          const rx = boxW / prevMeta.boxW;
+          const ry = boxH / prevMeta.boxH;
+          const k = Math.min(rx, ry);
+          canvas
+            .getObjects()
+            .filter(
+              (obj) =>
+                !obj.isAiLayer &&
+                !FIT_SKIP_FLAGS.some((flag) => obj[flag])
+            )
+            .forEach((obj) => {
+              const c = obj.getCenterPoint();
+              const nx = group.left + (c.x - prevMeta.centerX) * rx;
+              const ny = group.top + (c.y - prevMeta.centerY) * ry;
+              obj.set({
+                scaleX: (obj.scaleX || 1) * k,
+                scaleY: (obj.scaleY || 1) * k,
+              });
+              obj.setPositionByOrigin(new fabric.Point(nx, ny), "center", "center");
+              obj.setCoords();
+            });
+        }
 
         // If user already generated an AI box design, re-layout it cleanly onto the new shape/size!
         if (lastDesignPackRef.current) {
@@ -1328,6 +1846,68 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         saveHistory(canvas);
       } catch {
         onError?.("Could not add that logo image. Please try another file.");
+      }
+    },
+
+    // Product photo studio: put the cleaned product on the FRONT panel.
+    // merge = true also runs "Merge into design" so it picks up the box light.
+    // If the design already has a product picture (AI hero), the photo takes its
+    // place and the old picture is hidden (it stays in Layers). Returns true then.
+    async addProductPhoto(dataUrl, name = "Product", { merge = true, replaceHero = true } = {}) {
+      const canvas = fabricRef.current;
+      if (!canvas || !dataUrl) return;
+      try {
+        const img = await fabric.FabricImage.fromURL(dataUrl);
+        const meta = dieCutMetaRef.current;
+        let box = null;
+        if (meta?.panels?.front) {
+          const u = meta.unitScale || 1;
+          const vx = meta.panels.viewBox?.minX || 0;
+          const vy = meta.panels.viewBox?.minY || 0;
+          const p = meta.panels.front;
+          box = {
+            cx: CANVAS_WIDTH / 2 + ((p.x + p.width / 2 - vx) * u - meta.svgCenterX) * meta.scale,
+            cy: CANVAS_HEIGHT / 2 + ((p.y + p.height / 2 - vy) * u - meta.svgCenterY) * meta.scale,
+            w: p.width * u * meta.scale,
+            h: p.height * u * meta.scale,
+          };
+        }
+        let maxW = box ? box.w * 0.62 : 220;
+        let maxH = box ? box.h * 0.5 : 220;
+        let at = box ? { x: box.cx, y: box.cy + box.h * 0.12 } : { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 };
+        const hero = replaceHero
+          ? canvas.getObjects().find((o) => o.isHeroProduct && o.visible !== false && !o.isDieCut)
+          : null;
+        if (hero) {
+          const c = hero.getCenterPoint();
+          maxW = hero.getScaledWidth() * 1.05;
+          maxH = hero.getScaledHeight() * 1.05;
+          at = { x: c.x, y: c.y };
+          hero.set("visible", false);
+        }
+        img.scale(Math.min(maxW / (img.width || maxW), maxH / (img.height || maxH)));
+        img.set({
+          id: makeId(),
+          layerName: `Product: ${String(name).slice(0, 18)}`,
+          left: at.x,
+          top: at.y,
+          originX: "center",
+          originY: "center",
+          clipPath: await createDieCutClipPath(),
+          locked: false,
+        });
+        canvas.add(img);
+        keepDieCutOnTop(canvas);
+        canvas.setActiveObject(img);
+        canvas.renderAll();
+        syncLayers(canvas);
+        syncSelection(canvas);
+        saveHistory(canvas);
+        if (merge) await this.mergeImageIntoDesign({});
+        return Boolean(hero);
+      } catch {
+        onError?.("Could not add that product photo. Please try another file.");
+        return false;
       }
     },
 
@@ -1562,7 +2142,343 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       if (!active || active.type !== "image" || active.isDieCut || active.locked) return;
 
       applyLightingFiltersToImage(active, lighting);
+      if (active.pfBlur > 0 || active.pfTint) rebuildImageFilters(active);
       canvas.renderAll();
+      syncSelection(canvas);
+      saveHistory(canvas);
+    },
+
+    // Style card: one call for fill (solid / gradient), shadow & glow, stroke,
+    // opacity, blend mode, corner radius and image blur. Only the keys given
+    // change. Slider drags are grouped into one undo step.
+    applyStyle(style = {}) {
+      const canvas = fabricRef.current;
+      if (!canvas) return;
+      const active = canvas.getActiveObject();
+      if (!active || active.isDieCut || active.locked) return;
+
+      if (style.fill) {
+        const f = style.fill;
+        if (f.mode === "solid") {
+          const color = f.color || "#1B1B1B";
+          if (typeof active.getObjects === "function") applyPaintRecursive(active, () => color);
+          else active.set("fill", color);
+          active.set("pfFill", null);
+        } else if (active.type !== "image" && active.type !== "line") {
+          const spec = {
+            type: f.mode === "radial" ? "radial" : "linear",
+            angle: Number(f.angle) || 0,
+            stops: normalizeStops(f.stops),
+          };
+          if (typeof active.getObjects === "function") {
+            applyPaintRecursive(active, (child) => buildGradient(child, spec));
+          } else {
+            active.set("fill", buildGradient(active, spec));
+          }
+          active.set("pfFill", { mode: f.mode, angle: spec.angle, stops: spec.stops });
+        }
+      }
+
+      if (style.shadow) {
+        const sh = style.shadow;
+        if (sh.enabled === false) {
+          active.set("shadow", null);
+        } else {
+          const spec = { ...DEFAULT_SHADOW, ...(active.pfShadow || {}), ...sh };
+          delete spec.enabled;
+          active.set({ shadow: buildShadow(spec), pfShadow: spec });
+        }
+      }
+
+      if (style.stroke) {
+        const width = Math.max(0, Number(style.stroke.width ?? active.strokeWidth ?? 0));
+        const color = style.stroke.color || (typeof active.stroke === "string" ? active.stroke : "#FFFFFF");
+        if (typeof active.getObjects === "function") {
+          applyStrokeRecursive(active, color, width);
+        } else {
+          active.set({
+            stroke: width > 0 ? color : null,
+            strokeWidth: active.type === "line" ? Math.max(1, width) : width,
+            paintFirst: "stroke",
+            strokeLineJoin: "round",
+            strokeUniform: active.type !== "i-text" && active.type !== "textbox" && active.type !== "text",
+          });
+          if (active.type === "line" && style.stroke.color) active.set("stroke", style.stroke.color);
+        }
+      }
+
+      if ("opacity" in style) active.set("opacity", Math.max(0.05, Math.min(1, Number(style.opacity))));
+      if (style.blendMode) active.set("globalCompositeOperation", style.blendMode);
+
+      if ("cornerRadius" in style && active.type === "rect") {
+        const r = Math.max(0, Number(style.cornerRadius) || 0);
+        active.set({ rx: r, ry: r });
+      }
+
+      if ("imageBlur" in style && active.type === "image") {
+        active.set("pfBlur", Math.max(0, Math.min(1, Number(style.imageBlur) || 0)));
+        rebuildImageFilters(active);
+      }
+
+      active.set("dirty", true);
+      active.setCoords();
+      canvas.requestRenderAll();
+      syncSelection(canvas);
+      clearTimeout(styleHistoryTimerRef.current);
+      styleHistoryTimerRef.current = setTimeout(() => saveHistory(canvas), 300);
+    },
+
+    // "Merge into design" for the selected photo. settings = null removes it.
+    mergeImageIntoDesign(settings = {}) {
+      // Run one at a time so fast slider moves never double the helper layers
+      mergeQueueRef.current = mergeQueueRef.current
+        .then(() => this.mergeImageNow(settings))
+        .catch((err) => console.warn("[EditorCanvas] merge failed:", err));
+      return mergeQueueRef.current;
+    },
+
+    async mergeImageNow(settings = {}) {
+      const canvas = fabricRef.current;
+      if (!canvas) return;
+      const img = canvas.getActiveObject();
+      if (!img || img.type !== "image" || img.locked || img.isArtworkBg) return;
+
+      if (settings === null) {
+        removeMergeLayers(canvas, img.id);
+        img.set({ pfMerge: null, pfTint: null });
+        rebuildImageFilters(img);
+      } else {
+        const scene = getSceneLighting(canvas);
+        const start = img.pfMerge || (scene ? { light: scene.angle } : {});
+        await buildMergeLayers(canvas, img, { ...start, ...settings });
+      }
+      keepDieCutOnTop(canvas);
+      canvas.setActiveObject(img);
+      canvas.requestRenderAll();
+      syncLayers(canvas);
+      syncSelection(canvas);
+      clearTimeout(styleHistoryTimerRef.current);
+      styleHistoryTimerRef.current = setTimeout(() => saveHistory(canvas), 300);
+    },
+
+    // The AI design's own light (lib/sceneLighting.js): null when the design has none
+    getSceneLighting() {
+      return getSceneLighting(fabricRef.current);
+    },
+
+    setSceneLighting(lighting) {
+      const canvas = fabricRef.current;
+      if (!canvas) return false;
+      const ok = applySceneLighting(canvas, lighting);
+      if (ok) {
+        // Photos blended with "Merge into design" follow the same light
+        const angle = getSceneLighting(canvas)?.angle;
+        const merged = canvas.getObjects().filter((o) => o.type === "image" && o.pfMerge);
+        mergeQueueRef.current = merged.reduce(
+          (chain, img) => chain.then(() => buildMergeLayers(canvas, img, { ...img.pfMerge, light: angle })).then(() => keepDieCutOnTop(canvas)),
+          mergeQueueRef.current
+        ).then(() => canvas.requestRenderAll()).catch(() => {});
+        syncLayers(canvas);
+        clearTimeout(styleHistoryTimerRef.current);
+        styleHistoryTimerRef.current = setTimeout(() => saveHistory(canvas), 300);
+      }
+      return ok;
+    },
+
+    getBoxLighting() {
+      const canvas = fabricRef.current;
+      const layer = canvas?.getObjects().find((o) => o.isSceneLight);
+      return layer?.pfBoxLight || { mode: "off", strength: 0.5, tone: "warm" };
+    },
+
+    // Light the whole box from one side (or a spotlight). mode "off" removes it.
+    async setBoxLighting(spec = {}) {
+      const canvas = fabricRef.current;
+      if (!canvas) return;
+      const cfg = { mode: "off", strength: 0.5, tone: "warm", ...spec };
+      canvas.getObjects().filter((o) => o.isSceneLight).forEach((o) => canvas.remove(o));
+
+      if (cfg.mode !== "off") {
+        const dieCut = canvas.getObjects().find((o) => o.isDieCut === true);
+        const cx = dieCut ? dieCut.left : CANVAS_WIDTH / 2;
+        const cy = dieCut ? dieCut.top : CANVAS_HEIGHT / 2;
+        const w = dieCut ? dieCut.getScaledWidth() : CANVAS_WIDTH;
+        const h = dieCut ? dieCut.getScaledHeight() : CANVAS_HEIGHT;
+        const k = Math.max(0, Math.min(1, Number(cfg.strength)));
+        const light = LIGHT_TONES[cfg.tone] || LIGHT_TONES.neutral;
+        let fill;
+        if (cfg.mode === "spot") {
+          fill = new fabric.Gradient({
+            type: "radial",
+            coords: { x1: w / 2, y1: h * 0.42, r1: 0, x2: w / 2, y2: h * 0.42, r2: Math.hypot(w, h) * 0.55 },
+            colorStops: [
+              { offset: 0, color: rgbaHex(light, 0.95 * k) },
+              { offset: 0.4, color: rgbaHex(light, 0.15 * k) },
+              { offset: 1, color: `rgba(0,0,0,${(0.9 * k).toFixed(3)})` },
+            ],
+          });
+        } else {
+          const d = LIGHT_DIRS[cfg.mode] || LIGHT_DIRS.left;
+          const half = Math.abs((w / 2) * d.x) + Math.abs((h / 2) * d.y);
+          fill = new fabric.Gradient({
+            type: "linear",
+            coords: { x1: w / 2 + d.x * half, y1: h / 2 + d.y * half, x2: w / 2 - d.x * half, y2: h / 2 - d.y * half },
+            colorStops: [
+              { offset: 0, color: rgbaHex(light, 0.95 * k) },
+              { offset: 0.5, color: rgbaHex(light, 0.05 * k) },
+              { offset: 1, color: `rgba(0,0,0,${(0.8 * k).toFixed(3)})` },
+            ],
+          });
+        }
+        const layer = new fabric.Rect({
+          id: makeId(),
+          layerName: "Box lighting",
+          isSceneLight: true,
+          isEffectLayer: true,
+          pfBoxLight: cfg,
+          left: cx,
+          top: cy,
+          originX: "center",
+          originY: "center",
+          width: w,
+          height: h,
+          fill,
+          globalCompositeOperation: "soft-light",
+          clipPath: await createDieCutClipPath(),
+          locked: true,
+          selectable: false,
+          evented: false,
+          hasControls: false,
+          hasBorders: false,
+        });
+        canvas.add(layer);
+      }
+      keepDieCutOnTop(canvas);
+      canvas.requestRenderAll();
+      syncLayers(canvas);
+      clearTimeout(styleHistoryTimerRef.current);
+      styleHistoryTimerRef.current = setTimeout(() => saveHistory(canvas), 300);
+    },
+
+    // Add a ready-made element: shapes, badges, banners, and full-box overlays
+    async addElement(kind = "rect", color = "#4B32C3") {
+      const canvas = fabricRef.current;
+      if (!canvas) return;
+
+      const dieCut = canvas.getObjects().find((o) => o.isDieCut === true);
+      const cx = dieCut ? dieCut.left : CANVAS_WIDTH / 2;
+      const cy = dieCut ? dieCut.top : CANVAS_HEIGHT / 2;
+      const bw = dieCut ? dieCut.getScaledWidth() : CANVAS_WIDTH;
+      const bh = dieCut ? dieCut.getScaledHeight() : CANVAS_HEIGHT;
+      const base = {
+        id: makeId(),
+        left: cx,
+        top: cy,
+        originX: "center",
+        originY: "center",
+        clipPath: await createDieCutClipPath(),
+        locked: false,
+      };
+
+      let obj = null;
+      let style = null;
+      switch (kind) {
+        case "rect":
+          obj = new fabric.Rect({ ...base, layerName: "Rectangle", width: 160, height: 100, fill: color });
+          break;
+        case "rounded":
+          obj = new fabric.Rect({ ...base, layerName: "Rounded box", width: 170, height: 70, rx: 22, ry: 22, fill: color });
+          break;
+        case "circle":
+          obj = new fabric.Circle({ ...base, layerName: "Circle", radius: 55, fill: color });
+          break;
+        case "badge":
+          obj = new fabric.Polygon(starPoints(14, 62, 52), {
+            ...base,
+            layerName: "Badge",
+            fill: "#E8B23A",
+          });
+          style = { shadow: { enabled: true, opacity: 0.3, blur: 10, x: 0, y: 5 } };
+          break;
+        case "star":
+          obj = new fabric.Polygon(starPoints(5, 50, 21), { ...base, layerName: "Star", fill: "#F6C343" });
+          break;
+        case "banner": {
+          const w = 220;
+          const h = 46;
+          const n = 16;
+          obj = new fabric.Polygon(
+            [
+              { x: -w / 2 - n, y: -h / 2 },
+              { x: w / 2 + n, y: -h / 2 },
+              { x: w / 2, y: 0 },
+              { x: w / 2 + n, y: h / 2 },
+              { x: -w / 2 - n, y: h / 2 },
+              { x: -w / 2, y: 0 },
+            ],
+            { ...base, layerName: "Ribbon banner", fill: "#D63A7A" }
+          );
+          style = { shadow: { enabled: true, opacity: 0.25, blur: 8, x: 0, y: 4 } };
+          break;
+        }
+        case "line":
+          obj = new fabric.Line([-90, 0, 90, 0], {
+            ...base,
+            layerName: "Line",
+            stroke: "#1B1B1B",
+            strokeWidth: 3,
+            strokeLineCap: "round",
+          });
+          break;
+        case "shade":
+          // Dark fade at the bottom of the whole box: makes text and the product pop
+          obj = new fabric.Rect({ ...base, layerName: "Overlay: dark fade", width: bw, height: bh, fill: "#000000" });
+          style = {
+            fill: { mode: "linear", angle: 90, stops: [{ color: "rgba(0,0,0,0)", offset: 0.35 }, { color: "rgba(0,0,0,0.55)", offset: 1 }] },
+            blendMode: "multiply",
+          };
+          break;
+        case "light":
+          // Soft spotlight in the middle of the box
+          obj = new fabric.Rect({ ...base, layerName: "Overlay: spotlight", width: bw, height: bh, fill: "#FFFFFF" });
+          style = {
+            fill: { mode: "radial", stops: [{ color: "rgba(255,255,255,0.75)", offset: 0 }, { color: "rgba(255,255,255,0)", offset: 0.55 }] },
+            blendMode: "soft-light",
+          };
+          break;
+        case "tint":
+          // Colour wash over everything (change its colour, blend and opacity)
+          obj = new fabric.Rect({ ...base, layerName: "Overlay: colour tint", width: bw, height: bh, fill: color, opacity: 0.35 });
+          style = { blendMode: "overlay" };
+          break;
+        default:
+          return;
+      }
+
+      if (kind === "shade" || kind === "light") {
+        // Overlays sit above the background art but under text, logos and the product
+        const all = canvas.getObjects();
+        const firstFront = all.findIndex(
+          (o) =>
+            !o.isDieCut &&
+            !o.isGuide &&
+            (o.isHeroProduct ||
+              o.type === "i-text" ||
+              o.type === "textbox" ||
+              o.type === "text" ||
+              (o.type === "image" && !o.isArtworkBg))
+        );
+        if (firstFront >= 0) canvas.insertAt(firstFront, obj);
+        else canvas.add(obj);
+      } else {
+        canvas.add(obj);
+      }
+      keepDieCutOnTop(canvas);
+      canvas.setActiveObject(obj);
+      if (style) this.applyStyle(style);
+      clearTimeout(styleHistoryTimerRef.current);
+      canvas.renderAll();
+      syncLayers(canvas);
       syncSelection(canvas);
       saveHistory(canvas);
     },
@@ -2498,17 +3414,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         className={
           fullscreen
             ? "w-full h-full"
-            : "rounded-[12px] border border-primary/15 shadow-sm overflow-hidden bg-white"
-        }
-        style={
-          fullscreen
-            ? undefined
-            : {
-                // Light grid behind the design in AI Designer mode
-                backgroundImage:
-                  "linear-gradient(to right, rgba(11, 70, 53, 0.06) 1px, transparent 1px), linear-gradient(to bottom, rgba(11, 70, 53, 0.06) 1px, transparent 1px)",
-                backgroundSize: "20px 20px",
-              }
+            : "pf-stage w-full rounded-[20px] border border-primary/10 shadow-sm overflow-hidden"
         }
       >
         <canvas ref={canvasElRef} />

@@ -2,33 +2,33 @@
 
 import { useMemo } from "react";
 import Box3D from "./Box3D";
-import { getBoxType } from "../lib/dielines/boxTypes";
+import { describeSize, getBoxType, getPackKind, getSizeFields } from "../lib/dielines/boxTypes";
 import { generateDieline } from "../lib/dielines/generateDieline";
 
 const DEFAULT_LIMITS = { length: [20, 500], width: [20, 500], height: [20, 500] };
 
-const FIELDS = [
-  { key: "length", label: "Length", hint: "front width" },
-  { key: "width", label: "Width", hint: "depth / side" },
-  { key: "height", label: "Height", hint: "how tall" },
-];
+// What length / width / height mean depends on the pack (a can has a
+// diameter, a pouch has a bottom gusset...). lib/dielines/boxTypes.js says.
+const fieldsFor = (shape) => getSizeFields(shape?.boxType);
 
 // Limits (min/max mm) for a box shape. Shapes PackForge draws itself have their own limits.
 export function getSizeLimits(shape) {
-  return getBoxType(shape?.boxType)?.limits || DEFAULT_LIMITS;
+  return shape?.limits || getBoxType(shape?.boxType)?.limits || DEFAULT_LIMITS;
 }
 
 // Check a size before using it. Returns an error sentence or null.
 export function checkBoxSize(shape, dims) {
   const lim = getSizeLimits(shape);
-  for (const f of FIELDS) {
+  for (const f of fieldsFor(shape)) {
     const v = Number(dims?.[f.key]);
     const [lo, hi] = lim[f.key];
     if (!Number.isFinite(v) || v < lo || v > hi) {
-      return `${f.label} must be between ${lo} and ${hi} mm.`;
+      return `${f.label || f.key} must be between ${lo} and ${hi} mm.`;
     }
   }
-  if (shape?.boxType && Number(dims.width) > Number(dims.length)) {
+  // Every tuck box needs width (depth) <= length, the online die-cut service too
+  // (cans, labels and pouches do not have this rule)
+  if (getPackKind(shape?.boxType) === "box" && Number(dims.width) > Number(dims.length)) {
     return "Width (depth) should not be bigger than length for this box.";
   }
   return null;
@@ -45,7 +45,7 @@ export function buildLocalDieCut(shape, dims) {
   return {
     shape: {
       id: `custom-${shape.boxType}-${l}x${w}x${h}`,
-      name: `${getBoxType(shape.boxType)?.name || "Custom"} ${l}x${w}x${h} mm`,
+      name: `${getBoxType(shape.boxType)?.name || "Custom"} ${describeSize(shape.boxType, dims)}`,
       boxType: shape.boxType,
       svgText: out.svgText,
       defaultSize: { length: l, width: w, height: h },
@@ -64,6 +64,7 @@ export default function BoxSizeDesigner({
   compact = false,
   boxSize = 230,
   showDieline = true,
+  showBox = true, // false when the page already shows a big 3D box
 }) {
   const limits = getSizeLimits(shape);
   const dims = {
@@ -91,9 +92,9 @@ export default function BoxSizeDesigner({
   };
 
   return (
-    <div className={`grid gap-4 ${compact ? "grid-cols-1" : "grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto]"} items-center`}>
+    <div className={`grid gap-4 ${compact || !showBox ? "grid-cols-1" : "grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto]"} items-center`}>
       <div className="space-y-3">
-        {FIELDS.map((f) => {
+        {fieldsFor(shape).filter((f) => !f.hidden).map((f) => {
           const [lo, hi] = limits[f.key];
           const v = value?.[f.key] ?? dims[f.key];
           const pct = ((Math.min(hi, Math.max(lo, Number(v) || lo)) - lo) / (hi - lo)) * 100;
@@ -142,8 +143,9 @@ export default function BoxSizeDesigner({
         )}
       </div>
 
+      {showBox && (
       <div className={`flex ${compact ? "flex-row justify-center" : "flex-col"} items-center gap-2`}>
-        <div className="rounded-[14px] bg-gradient-to-b from-white to-panel border border-primary/10 px-2 pt-1 pb-2">
+        <div className="pf-stage w-full rounded-[16px] border border-primary/10 px-2 pt-1 pb-2">
           <Box3D
             length={dims.length}
             width={dims.width}
@@ -158,6 +160,7 @@ export default function BoxSizeDesigner({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

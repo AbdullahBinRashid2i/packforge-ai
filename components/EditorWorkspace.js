@@ -9,6 +9,10 @@ import ExportModal from "./ExportModal";
 import ChooseFrontModal from "./ChooseFrontModal";
 import BoxSizeDesigner, { buildLocalDieCut, checkBoxSize } from "./BoxSizeDesigner";
 import EditModeOverlay from "./EditModeOverlay";
+import ProductPhotoStudio from "./ProductPhotoStudio";
+import PosterStudio from "./PosterStudio";
+import ImageDropZone, { useImageTake, useImagePasteTarget } from "./ui/ImageDropZone";
+import { LogoMark } from "./site/Logo";
 import { PALETTES } from "../lib/palettes";
 import { getFontPairing } from "../lib/fonts";
 import { mulberry32, makeSeed } from "../lib/random";
@@ -18,7 +22,7 @@ import {
 } from "../lib/layouts/chooseLayoutSpec";
 import { renderFrontOnly } from "../lib/layouts/front";
 import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
-import { BOX_SHAPES, getBoxShapeById } from "../lib/boxShapes";
+import { BOX_SHAPES, SHAPE_GROUPS, getBoxShapeById, getShapesInGroup } from "../lib/boxShapes";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -53,6 +57,8 @@ export default function EditorWorkspace() {
 
   // Workspace mode: "ai" (prompt-first result view) or "edit" (full manual layer editor)
   const [workspaceMode, setWorkspaceMode] = useState("ai");
+  // Left panel tab in AI Designer: "ai" (describe + generate) or "box" (shape + size)
+  const [sideTab, setSideTab] = useState("ai");
   const [hasGeneratedDesign, setHasGeneratedDesign] = useState(false);
   const [toolMode, setToolMode] = useState("select"); // "select" | "hand" | "zoom"
   const [showGuides, setShowGuides] = useState(false);
@@ -78,6 +84,8 @@ export default function EditorWorkspace() {
   const [userProductUrl, setUserProductUrl] = useState(null);
   const [userLighting, setUserLighting] = useState(null);
   const [relighting, setRelighting] = useState(false);
+  // Product photo studio (remove background, match light, angles)
+  const [photoStudioOpen, setPhotoStudioOpen] = useState(false);
   const userLogoInputRef = useRef(null);
   const userProductInputRef = useRef(null);
   const pendingSetupRef = useRef(null);
@@ -98,6 +106,8 @@ export default function EditorWorkspace() {
 
   // Preview, Export & Choose Your Front modals
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [posterOpen, setPosterOpen] = useState(false);
+  const [posterFaces, setPosterFaces] = useState(null);
   const [previewFlatUrl, setPreviewFlatUrl] = useState(null);
   const [previewBoxUrl, setPreviewBoxUrl] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -111,7 +121,21 @@ export default function EditorWorkspace() {
   const [user, setUser] = useState(null);
   const [saving, setSaving] = useState(false);
   const [savedProjectId, setSavedProjectId] = useState(null);
+  // True when the design has changes that are not saved yet
+  const [dirty, setDirty] = useState(false);
+  const [projectLoadFailed, setProjectLoadFailed] = useState(false);
+  const loadingProjectRef = useRef(false);
   const pendingProjectRef = useRef(null);
+
+  // After a saved project finishes loading, the canvas reports history changes.
+  // Those are not user edits, so mark the design as saved once they settle.
+  const markCleanSoon = () => {
+    loadingProjectRef.current = true;
+    setTimeout(() => {
+      loadingProjectRef.current = false;
+      setDirty(false);
+    }, 300);
+  };
 
   const applyLoadedProject = useCallback((project) => {
     const snapshot = project?.canvas_json?.fabric || project?.canvas_json;
@@ -130,6 +154,7 @@ export default function EditorWorkspace() {
           setHasGeneratedDesign(true);
           setStatusMsg(`Loaded saved project: ${project.name}`);
         }
+        markCleanSoon();
       });
       return true;
     }
@@ -145,6 +170,7 @@ export default function EditorWorkspace() {
     canvasRef.current.loadCanvasJSON(snapshot).then(() => {
       setHasGeneratedDesign(true);
       setStatusMsg(`Loaded saved project: ${project.name}`);
+      markCleanSoon();
     });
     return true;
   }, []);
@@ -168,7 +194,7 @@ export default function EditorWorkspace() {
         .then(({ data, error }) => {
           if (!active) return;
           if (error || !data) {
-            setErrorMsg("Could not load that project.");
+            setProjectLoadFailed(true);
             return;
           }
           setSavedProjectId(data.id);
@@ -226,6 +252,7 @@ export default function EditorWorkspace() {
       return;
     }
     setSavedProjectId(data.id);
+    setDirty(false);
     setStatusMsg("Project saved just now");
   };
 
@@ -284,6 +311,38 @@ export default function EditorWorkspace() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Any canvas change (add, move, delete, undo...) means unsaved work
+  useEffect(() => {
+    if (historyState.canUndo && !loadingProjectRef.current) setDirty(true);
+  }, [historyState]);
+
+  // Warn before leaving the editor with unsaved work:
+  // closing the tab, reloading, or clicking a link to another page.
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    const onLinkClick = (e) => {
+      const link = e.target?.closest?.("a[href]");
+      if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
+      const url = new URL(link.href, window.location.href);
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname === window.location.pathname && url.search === window.location.search) return;
+      if (!window.confirm("You have unsaved changes. Leave the editor and lose them?")) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("click", onLinkClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onLinkClick, true);
+    };
+  }, [dirty]);
+
   const handleOpenPreview = () => {
     const flatUrl = canvasRef.current?.exportDataURL(true, 1.5);
     const boxUrl = canvasRef.current?.exportDataURL(false, 1.5);
@@ -291,6 +350,12 @@ export default function EditorWorkspace() {
     setPreviewBoxUrl(boxUrl || null);
     setBoxFaces(canvasRef.current?.getBoxFaces?.(560) || null);
     setPreviewOpen(true);
+  };
+
+  // Poster studio: the finished box (as a real 3D model) in an advert poster
+  const handleOpenPoster = () => {
+    setPosterFaces(canvasRef.current?.getBoxFaces?.(900) || null);
+    setPosterOpen(true);
   };
 
   const isEdit = workspaceMode === "edit";
@@ -306,42 +371,61 @@ export default function EditorWorkspace() {
 
   // Space the floating cards take, so "Fit" centres the box in the free area
   const editInsets = useMemo(
-    () => ({ top: 64, right: 306, bottom: 76, left: show3D ? 252 : 0 }),
+    () => ({ top: 64, right: 306, bottom: 76, left: show3D ? 312 : 0 }),
     [show3D]
   );
 
-  const handleLogoUpload = (e) => {
-    const file = e.target.files?.[0];
-    // Reset input so user can re-upload the same file if needed
-    e.target.value = "";
-    if (!file) return;
-
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    const validExt = ["png", "jpg", "jpeg", "svg"].includes(ext);
-
-    if (!ALLOWED_TYPES.includes(file.type) && !validExt) {
-      setErrorMsg("Please choose a PNG, JPG, or SVG file for your logo.");
-      return;
-    }
-
-    if (file.size > MAX_LOGO_BYTES) {
-      setErrorMsg("That file is too big. Please pick a logo under 2 MB.");
-      return;
-    }
-
-    setErrorMsg(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        canvasRef.current?.addLogo(reader.result, file.name);
-        setStatusMsg(`Added logo: ${file.name}`);
+  // Logo on the box (Edit Mode "Logo" tool, or paste / drop onto the canvas).
+  // Same rules as before: PNG, JPG or SVG up to 2 MB.
+  const canvasLogoInput = useImageTake({
+    rules: { types: ["png", "jpeg", "svg"], maxMb: MAX_LOGO_BYTES / 1024 / 1024, what: "logo" },
+    onImage: async (url, name) => {
+      // Cut away a plain background (white card etc.) and light the logo
+      // like the box, the same way as product photos (lib/logoCleanup.js).
+      setStatusMsg(`Cleaning up logo: ${name}...`);
+      let finalUrl = url;
+      let message = "";
+      try {
+        const [{ cleanUpLogo }, { boxLightingFor }] = await Promise.all([import("../lib/logoCleanup"), import("../lib/productPhoto")]);
+        const lighting = boxLightingFor(canvasRef.current?.getSceneLighting?.() || null, canvasRef.current?.getBoxLighting?.() || null);
+        const res = await cleanUpLogo(url, { lighting });
+        finalUrl = res.url;
+        message = res.message;
+      } catch {
+        finalUrl = url;
       }
-    };
-    reader.onerror = () => {
-      setErrorMsg("Could not read that file. Please try another logo.");
-    };
-    reader.readAsDataURL(file);
-  };
+      canvasRef.current?.addLogo(finalUrl, name);
+      setStatusMsg(message ? `Added logo: ${name}. ${message}.` : `Added logo: ${name}`);
+    },
+    onError: setErrorMsg,
+  });
+  const handleLogoUpload = canvasLogoInput.fromInput;
+
+  // In Edit Mode, Ctrl+V of an image (or dropping an image file anywhere) adds it as a logo.
+  // A logo / product slot under the mouse, or an open photo studio, wins over this.
+  useImagePasteTarget({ take: canvasLogoInput.take, enabled: isEdit, fallback: true });
+
+  // AI Designer slots: logo PNG/JPG/SVG up to 2 MB, product photo PNG/JPG up to 3 MB
+  const aiLogoInput = useImageTake({
+    rules: { types: ["png", "jpeg", "svg"], maxMb: 2, what: "logo" },
+    onImage: async (url) => {
+      // Background off now; the AI design lights the whole front later.
+      try {
+        const { cleanUpLogo } = await import("../lib/logoCleanup");
+        const res = await cleanUpLogo(url, { relight: false });
+        setUserLogoUrl(res.url);
+        if (res.removed) setStatusMsg("Logo ready: removed its background.");
+      } catch {
+        setUserLogoUrl(url);
+      }
+    },
+    onError: setErrorMsg,
+  });
+  const aiProductInput = useImageTake({
+    rules: { types: ["png", "jpeg"], maxMb: 3, what: "product photo" },
+    onImage: (url) => setUserProductUrl(url),
+    onError: setErrorMsg,
+  });
 
   const handleBackgroundChange = (color) => {
     setBgColor(color);
@@ -770,46 +854,45 @@ export default function EditorWorkspace() {
     >
       {/* Top Bar (AI Designer). Edit Mode uses floating cards instead. */}
       {!isEdit && (
-      <header className="w-full border-b border-primary/15 bg-white/90 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-4">
-          <Link
-            href="/"
-            className="text-lg sm:text-xl font-bold text-primary tracking-tight"
-            style={{ fontFamily: "var(--font-poppins)" }}
-          >
-            PackForge AI
+      <header className="sticky top-0 z-30 w-full border-b border-primary/10 bg-white/85 backdrop-blur-xl px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link href="/" aria-label="PackForge AI home" className="flex items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
+            <LogoMark className="h-8 w-8" />
+            <span className="hidden md:inline text-base font-extrabold tracking-tight text-ink">PackForge</span>
           </Link>
+          <span className="hidden md:inline h-6 w-px bg-primary/15" aria-hidden="true" />
           <input
             type="text"
             value={projectName}
             onChange={(e) => {
               setProjectName(e.target.value);
+              setDirty(true);
               setStatusMsg("Unsaved changes");
             }}
             maxLength={60}
             aria-label="Project name"
-            className="text-xs sm:text-sm px-3 py-1 rounded-[12px] bg-panel text-ink/90 font-medium border border-transparent focus:border-primary focus:bg-white focus:outline-none w-36 sm:w-48"
+            className="text-sm px-3 py-1.5 rounded-full bg-panel text-ink font-semibold border border-transparent hover:border-primary/20 focus:border-primary focus:bg-white focus:outline-none w-40 sm:w-56"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <Link
             href="/create"
-            className="hidden sm:inline-block px-3 py-1.5 rounded-[12px] bg-white border border-primary/15 text-xs font-semibold text-primary hover:border-primary transition"
+            className="hidden sm:inline-flex items-center gap-1 px-3.5 py-2 rounded-full text-sm font-semibold text-ink/70 hover:bg-panel hover:text-primary transition"
           >
-            New Setup
+            + New
           </Link>
 
           {/* Prompt-first AI Mode vs Full Edit Mode switch */}
-          <div className="flex items-center bg-panel rounded-[12px] p-1 border border-primary/10">
+          <div className="flex items-center bg-panel rounded-full p-1">
             <button
               type="button"
               onClick={() => setWorkspaceMode("ai")}
               aria-pressed={workspaceMode === "ai"}
               aria-label="Use AI Designer mode"
-              className={`px-3 py-1 rounded-[10px] text-xs font-semibold transition cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
                 workspaceMode === "ai"
-                  ? "bg-primary text-white shadow-sm"
+                  ? "bg-white text-primary shadow-sm"
                   : "text-ink/75 hover:text-primary"
               }`}
             >
@@ -820,9 +903,9 @@ export default function EditorWorkspace() {
               onClick={() => setWorkspaceMode("edit")}
               aria-pressed={workspaceMode === "edit"}
               aria-label="Use Edit Mode"
-              className={`px-3 py-1 rounded-[10px] text-xs font-semibold transition cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
                 workspaceMode === "edit"
-                  ? "bg-primary text-white shadow-sm"
+                  ? "bg-white text-primary shadow-sm"
                   : "text-ink/75 hover:text-primary"
               }`}
             >
@@ -837,15 +920,25 @@ export default function EditorWorkspace() {
             type="button"
             onClick={handleOpenPreview}
             aria-label="Preview packaging design"
-            className="px-4 py-2 rounded-[12px] bg-panel text-primary text-sm font-semibold hover:bg-primary hover:text-white transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-primary/15 bg-white text-primary text-sm font-semibold hover:bg-primary/5 transition cursor-pointer"
           >
-            Preview
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4l8-4.6zM4 7.4l8 4.6 8-4.6M12 12v9.2" /></svg>
+            Preview 3D
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenPoster}
+            aria-label="Make a poster of this product"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full border border-primary/15 bg-white text-primary text-sm font-semibold hover:bg-primary/5 transition cursor-pointer"
+          >
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 17l3-4 2 2.5 2-3 3 4.5M8.5 8.5h.01" /></svg>
+            Poster
           </button>
           <button
             type="button"
             onClick={() => setExportOpen(true)}
             aria-label="Export packaging design"
-            className="px-4 py-2 rounded-[12px] bg-accent text-white text-sm font-semibold hover:opacity-90 transition cursor-pointer"
+            className="pf-cta px-5 py-2 rounded-full text-sm font-bold cursor-pointer"
           >
             Export
           </button>
@@ -854,17 +947,17 @@ export default function EditorWorkspace() {
             onClick={handleSaveProject}
             disabled={saving}
             aria-label={saving ? "Saving project" : "Save project"}
-            className="px-4 py-2 rounded-[12px] bg-primary text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition cursor-pointer"
+            className="px-4 py-2 rounded-full bg-ink text-white text-sm font-semibold hover:bg-ink/85 disabled:opacity-60 transition cursor-pointer"
           >
-            {saving ? "Saving…" : "Save project"}
+            {saving ? "Saving…" : "Save"}
           </button>
           {user ? (
             <>
-              <Link href="/projects" className="px-3 py-2 rounded-[12px] bg-panel text-primary text-sm font-semibold">Projects</Link>
-              <button type="button" onClick={handleLogout} className="px-3 py-2 rounded-[12px] bg-white border border-primary/15 text-primary text-sm font-semibold">Log out</button>
+              <Link href="/projects" className="px-3 py-2 rounded-full text-ink/70 text-sm font-semibold hover:bg-panel hover:text-primary">My projects</Link>
+              <button type="button" onClick={handleLogout} className="px-3 py-2 rounded-full text-ink/70 text-sm font-semibold hover:bg-panel hover:text-primary cursor-pointer">Log out</button>
             </>
           ) : (
-            <Link href="/login" className="px-3 py-2 rounded-[12px] bg-white border border-primary/15 text-primary text-sm font-semibold">Log in</Link>
+            <Link href="/login" className="px-3 py-2 rounded-full text-ink/70 text-sm font-semibold hover:bg-panel hover:text-primary">Log in</Link>
           )}
         </div>
       </header>
@@ -875,24 +968,50 @@ export default function EditorWorkspace() {
         className={
           isEdit
             ? "absolute inset-0"
-            : "flex-1 w-full mx-auto p-4 sm:p-6 grid grid-cols-1 gap-5 items-start max-w-[1440px] lg:grid-cols-12"
+            : "flex-1 w-full mx-auto p-3 sm:p-5 grid grid-cols-1 gap-5 items-start max-w-[1800px] lg:grid-cols-[360px_minmax(0,1fr)]"
         }
       >
         {/* LEFT PANEL: setup tools, only in AI Designer mode.
             Edit Mode hides it so the canvas gets the whole width. */}
         {workspaceMode === "ai" && (
-        <aside className="lg:col-span-4 order-2 lg:order-1 bg-panel rounded-[12px] p-4 shadow-sm border border-primary/10 flex flex-col gap-5">
+        <aside className="order-2 lg:order-1 pf-card p-4 flex flex-col gap-5 lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto">
+          {/* Two tabs so the panel is short: AI design, or box shape + size */}
+          <div role="tablist" aria-label="Side panel" className="grid grid-cols-2 gap-1 rounded-full bg-panel p-1">
+            {[
+              ["ai", "AI design"],
+              ["box", "Box & size"],
+            ].map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={sideTab === id}
+                onClick={() => setSideTab(id)}
+                className={`rounded-full py-2 text-sm font-bold transition cursor-pointer ${
+                  sideTab === id ? "bg-white text-primary shadow-sm" : "text-ink/60 hover:text-primary"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {sideTab === "box" && (<>
           {/* Box shapes */}
           <div>
             <h2 className="text-base font-semibold text-primary mb-1">
-              Box shapes
+              Pack shapes
             </h2>
             <p className="text-xs text-ink/70 mb-3">
               Click a shape to place its cut and fold lines.
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-2.5">
-              {BOX_SHAPES.map((shape) => {
+            {/* Boxes, then bottle / jar / can labels, then pouches and wrappers */}
+            {SHAPE_GROUPS.map((group) => (
+            <div key={group.id} className="mb-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink/50 mb-1.5">{group.label}</p>
+            <div className="flex flex-col gap-2">
+              {getShapesInGroup(group.id).map((shape) => {
                 const isSelected = baseShape?.id === shape.id;
                 return (
                   <button
@@ -905,13 +1024,10 @@ export default function EditorWorkspace() {
                       setBaseShape(shape);
                       if (shape.defaultSize) setSizeDims(shape.defaultSize);
                     }}
-                    className={`pf-lift w-full text-left p-2.5 rounded-[12px] border flex items-center gap-3 cursor-pointer ${
-                      isSelected
-                        ? "bg-white border-primary ring-2 ring-primary/20 shadow-sm"
-                        : "bg-white/80 border-primary/10 hover:border-primary/40"
-                    }`}
+                    aria-pressed={isSelected}
+                    className="pf-option w-full text-left p-2.5 rounded-2xl flex items-center gap-3"
                   >
-                    <div className="w-14 h-12 rounded-lg bg-bg border border-primary/10 flex items-center justify-center p-1 shrink-0">
+                    <div className="w-14 h-12 rounded-xl bg-panel flex items-center justify-center p-1 shrink-0">
                       <img
                         src={shape.svgUrl}
                         alt={shape.name}
@@ -930,6 +1046,8 @@ export default function EditorWorkspace() {
                 );
               })}
             </div>
+            </div>
+            ))}
           </div>
 
           {/* Box size (custom mm): sliders + exact mm + live 3D box */}
@@ -949,7 +1067,7 @@ export default function EditorWorkspace() {
               value={sizeDims}
               onChange={setSizeDims}
               compact
-              boxSize={190}
+              boxSize={300}
             />
 
             <button
@@ -963,9 +1081,11 @@ export default function EditorWorkspace() {
               {dieCutLoading ? "Getting die-cut..." : "Use this size"}
             </button>
           </form>
+          </>)}
 
           {/* AI Full Box Generator */}
-          <div className="border-t border-primary/10 pt-4 space-y-3">
+          {sideTab === "ai" && (
+          <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-primary">
                 AI Full Box Design
@@ -994,26 +1114,23 @@ export default function EditorWorkspace() {
                 ref={userLogoInputRef}
                 type="file"
                 accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!f) return;
-                  if (f.size > 2 * 1024 * 1024) {
-                    setErrorMsg("Logo must be under 2 MB.");
-                    return;
-                  }
-                  const r = new FileReader();
-                  r.onload = () => typeof r.result === "string" && setUserLogoUrl(r.result);
-                  r.readAsDataURL(f);
-                }}
+                onChange={aiLogoInput.fromInput}
                 className="hidden"
               />
+              <ImageDropZone
+                take={aiLogoInput.take}
+                onError={setErrorMsg}
+                what="logo"
+                dropLabel="Drop logo"
+                overlayClassName="rounded-[10px] text-[11px]"
+              >
               <button
                 type="button"
                 onClick={() =>
                   userLogoUrl ? setUserLogoUrl(null) : userLogoInputRef.current?.click()
                 }
-                className={`py-1.5 px-2 rounded-[10px] text-[11px] font-semibold border cursor-pointer truncate ${
+                title="Click to pick a file, drag a file here, or point here and press Ctrl+V"
+                className={`w-full py-1.5 px-2 rounded-[10px] text-[11px] font-semibold border cursor-pointer truncate ${
                   userLogoUrl
                     ? "bg-primary/10 border-primary text-primary"
                     : "bg-white border-primary/15 text-ink/80 hover:border-primary"
@@ -1021,31 +1138,29 @@ export default function EditorWorkspace() {
               >
                 {userLogoUrl ? "Logo Ready (Clear)" : "+ Your Logo"}
               </button>
+              </ImageDropZone>
 
               <input
                 ref={userProductInputRef}
                 type="file"
                 accept=".png,.jpg,.jpeg,image/png,image/jpeg"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!f) return;
-                  if (f.size > 3 * 1024 * 1024) {
-                    setErrorMsg("Product photo must be under 3 MB.");
-                    return;
-                  }
-                  const r = new FileReader();
-                  r.onload = () => typeof r.result === "string" && setUserProductUrl(r.result);
-                  r.readAsDataURL(f);
-                }}
+                onChange={aiProductInput.fromInput}
                 className="hidden"
               />
+              <ImageDropZone
+                take={aiProductInput.take}
+                onError={setErrorMsg}
+                what="product photo"
+                dropLabel="Drop product photo"
+                overlayClassName="rounded-[10px] text-[11px]"
+              >
               <button
                 type="button"
                 onClick={() =>
                   userProductUrl ? setUserProductUrl(null) : userProductInputRef.current?.click()
                 }
-                className={`py-1.5 px-2 rounded-[10px] text-[11px] font-semibold border cursor-pointer truncate ${
+                title="Click to pick a file, drag a file here, or point here and press Ctrl+V"
+                className={`w-full py-1.5 px-2 rounded-[10px] text-[11px] font-semibold border cursor-pointer truncate ${
                   userProductUrl
                     ? "bg-primary/10 border-primary text-primary"
                     : "bg-white border-primary/15 text-ink/80 hover:border-primary"
@@ -1053,7 +1168,17 @@ export default function EditorWorkspace() {
               >
                 {userProductUrl ? "Product Ready (Clear)" : "+ Product Photo"}
               </button>
+              </ImageDropZone>
             </div>
+            <p className="-mt-1 text-[10px] text-ink/45">Click, drag a file, or point at a button and press Ctrl+V.</p>
+            <button
+              type="button"
+              onClick={() => setPhotoStudioOpen(true)}
+              className="w-full py-1.5 px-2 rounded-[10px] text-[11px] font-semibold border border-primary/15 bg-white text-primary hover:border-primary cursor-pointer"
+              title="Remove the background, match the box light and try other angles"
+            >
+              Product photo studio: clean, relight, angles
+            </button>
 
             {/* Magic Prompt toggle + View AI Prompt */}
             <div className="bg-white rounded-[12px] p-2.5 border border-primary/10 space-y-2">
@@ -1189,15 +1314,17 @@ export default function EditorWorkspace() {
               type="button"
               disabled={aiLoading}
               onClick={() => handleGenerateArtwork(0)}
-              className="w-full py-2.5 px-4 rounded-[12px] bg-accent text-white text-sm font-semibold hover:opacity-90 disabled:opacity-60 transition flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait"
+              className="pf-cta w-full py-3 px-4 rounded-full text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait"
             >
               {aiLoading && (
                 <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
               )}
-              {aiLoading ? "Designing options..." : "Generate"}
+              {aiLoading ? "Designing options..." : hasGeneratedDesign ? "Generate again" : "Generate design"}
             </button>
 
-            {hasGeneratedDesign && (
+            {/* Shown as soon as an AI result exists, so closing "Choose your front"
+                early never strands a paid AI design */}
+            {(hasGeneratedDesign || aiDesignPack) && (
               <div className="space-y-1.5">
                 <div className="bg-white rounded-[12px] p-2.5 border border-primary/15 grid grid-cols-2 gap-2">
                   <button
@@ -1216,7 +1343,7 @@ export default function EditorWorkspace() {
                     }}
                     className="py-1.5 px-2 rounded-[12px] bg-panel text-primary text-xs font-semibold hover:bg-primary/10 cursor-pointer disabled:opacity-50"
                   >
-                    Switch front
+                    {hasGeneratedDesign ? "Switch front" : "Choose front"}
                   </button>
                   <button
                     type="button"
@@ -1260,6 +1387,7 @@ export default function EditorWorkspace() {
               </div>
             </div>
           </div>
+          )}
 
         </aside>
         )}
@@ -1269,12 +1397,12 @@ export default function EditorWorkspace() {
           className={
             isEdit
               ? "absolute inset-0"
-              : "lg:col-span-8 order-1 lg:order-2 flex flex-col items-center gap-3"
+              : "order-1 lg:order-2 flex flex-col items-center gap-3 min-w-0"
           }
         >
           {/* Toolbar: Photoshop Tools (Select / Hand / Zoom) + Undo/Redo + Zoom (AI Designer only) */}
           {!isEdit && (
-          <div className="w-full flex flex-wrap items-center justify-between gap-2 bg-panel rounded-[12px] px-4 py-2.5 border border-primary/10">
+          <div className="w-full flex flex-wrap items-center justify-between gap-2 pf-card !rounded-full px-3 py-2">
             <div className="flex flex-wrap items-center gap-1.5">
               {/* Select / Hand / Zoom tools */}
               <div className="flex items-center bg-white rounded-[10px] p-0.5 border border-primary/15 mr-1">
@@ -1399,6 +1527,19 @@ export default function EditorWorkspace() {
           </div>
           )}
 
+          {!isEdit && projectLoadFailed && (
+            <div role="alert" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-[12px] border border-error/30 bg-error/10 px-4 py-2.5 text-sm text-error">
+              <span>
+                Could not open that project. It may belong to another account, or you may need to log in.
+              </span>
+              <span className="flex shrink-0 gap-2">
+                <Link href="/projects" className="font-semibold underline">My projects</Link>
+                {!user && <Link href="/login" className="font-semibold underline">Log in</Link>}
+                <button type="button" onClick={() => setProjectLoadFailed(false)} className="font-semibold underline cursor-pointer">Start a new design here</button>
+              </span>
+            </div>
+          )}
+
           {!isEdit && errorMsg && (
             <div role="alert" className="flex w-full items-start justify-between gap-3 rounded-[12px] border border-error/30 bg-error/10 px-4 py-2.5 text-sm text-error">
               <span>{errorMsg}</span>
@@ -1464,6 +1605,14 @@ export default function EditorWorkspace() {
             onApplyEffects={(effects) =>
               canvasRef.current?.applyEffects(effects)
             }
+            onMergeImage={(settings) => {
+              canvasRef.current?.mergeImageIntoDesign(settings);
+              setDirty(true);
+            }}
+            onApplyStyle={(style) => {
+              canvasRef.current?.applyStyle(style);
+              setDirty(true);
+            }}
             onApplyLighting={(lighting) =>
               canvasRef.current?.applyImageLighting(lighting)
             }
@@ -1485,11 +1634,13 @@ export default function EditorWorkspace() {
           projectName={projectName}
           onProjectName={(v) => {
             setProjectName(v);
+            setDirty(true);
             setStatusMsg("Unsaved changes");
           }}
           statusText={saving ? "Saving project…" : statusMsg || "Ready to edit"}
           onAiMode={() => setWorkspaceMode("ai")}
           onPreview={handleOpenPreview}
+          onPoster={handleOpenPoster}
           onExport={() => setExportOpen(true)}
           onSave={handleSaveProject}
           saving={saving}
@@ -1510,6 +1661,17 @@ export default function EditorWorkspace() {
             setStatusMsg("Added text (double-click to edit)");
           }}
           onAddLogo={() => fileInputRef.current?.click()}
+          onAddProduct={() => setPhotoStudioOpen(true)}
+          onBoxLighting={(spec) => {
+            canvasRef.current?.setBoxLighting(spec);
+            setDirty(true);
+          }}
+          getBoxLighting={() => canvasRef.current?.getBoxLighting()}
+          getSceneLighting={() => canvasRef.current?.getSceneLighting() || null}
+          onSceneLighting={(l) => {
+            canvasRef.current?.setSceneLighting(l);
+            setDirty(true);
+          }}
           bgColor={bgColor}
           onBgColor={handleBackgroundChange}
           vectorOpen={vectorOpen}
@@ -1565,6 +1727,42 @@ export default function EditorWorkspace() {
         onNewArtwork={() => handleGenerateArtwork(aiAttempt + 1)}
         onClose={() => setChooseFrontOpen(false)}
       />
+
+      {posterOpen && (
+        <PosterStudio
+          onClose={() => setPosterOpen(false)}
+          faces={posterFaces}
+          shape={selectedShape}
+          boxType={selectedShape?.boxType || baseShape?.boxType}
+          defaultStyle={aiStyle}
+          plan={aiDesignPack?.plan || null}
+          projectName={projectName}
+        />
+      )}
+
+      {photoStudioOpen && (
+        <ProductPhotoStudio
+          initialPhoto={userProductUrl}
+          getLighting={() => ({
+            scene: canvasRef.current?.getSceneLighting?.() || null,
+            box: canvasRef.current?.getBoxLighting?.() || null,
+          })}
+          onClose={() => setPhotoStudioOpen(false)}
+          onPlace={async (url, { merge }) => {
+            setPhotoStudioOpen(false);
+            setUserProductUrl(url);
+            const replaced = await canvasRef.current?.addProductPhoto(url, "Your product", { merge });
+            setDirty(true);
+            setStatusMsg(
+              replaced
+                ? "Your product replaced the sample picture"
+                : merge
+                ? "Placed and blended your product"
+                : "Placed your product"
+            );
+          }}
+        />
+      )}
 
       <ExportModal
         isOpen={exportOpen}

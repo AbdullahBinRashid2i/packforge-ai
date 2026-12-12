@@ -1,16 +1,19 @@
 @import "tailwindcss";
 
-/* Design Brief color palette and font variables */
+/* PackForge theme: deep violet brand, raspberry accent, soft lilac surfaces.
+   Every bg-primary / text-accent / bg-panel class in the app reads these. */
 :root {
-  --color-primary: #0B4635;
-  --color-accent: #C8941A;
-  --color-bg: #FAF9F5;
-  --color-panel: #EEF2F0;
-  --color-text: #1B1B1B;
-  --color-error: #C0392B;
-  --color-success: #2E7D32;
-  --color-focus: #2563EB;
+  --color-primary: #4B32C3;   /* violet, white text = 7.9:1 */
+  --color-accent: #D63A7A;    /* raspberry, white text = 4.6:1 */
+  --color-bg: #F8F7FC;
+  --color-panel: #F0EEF9;
+  --color-text: #17142B;
+  --color-error: #C62E3A;
+  --color-success: #1F8A5B;
+  --color-focus: #7C5CFF;
+  --color-night: #120E26;     /* dark hero / stage background */
   --radius-control: 0.75rem;
+  --pf-rgb: 75, 50, 195;      /* primary as r,g,b for soft tints */
 }
 
 @theme inline {
@@ -22,14 +25,15 @@
   --color-error: var(--color-error);
   --color-success: var(--color-success);
   --color-focus: var(--color-focus);
-  --font-sans: var(--font-inter), system-ui, sans-serif;
-  --font-heading: var(--font-poppins), system-ui, sans-serif;
+  --color-night: var(--color-night);
+  --font-sans: var(--font-jakarta), var(--font-inter), system-ui, sans-serif;
+  --font-heading: var(--font-jakarta), system-ui, sans-serif;
 }
 
 body {
   background-color: var(--color-bg);
   color: var(--color-text);
-  font-family: var(--font-inter), system-ui, sans-serif;
+  font-family: var(--font-jakarta), var(--font-inter), system-ui, sans-serif;
 }
 
 button, a, input, textarea, select {
@@ -41,21 +45,22 @@ button, a, input, textarea, select {
 }
 
 h1, h2, h3, h4 {
-  font-family: var(--font-poppins), system-ui, sans-serif;
+  font-family: var(--font-jakarta), system-ui, sans-serif;
+  letter-spacing: -0.02em;
 }
 
 /* ---------- Edit Mode: Figma-style full-screen canvas ---------- */
 /* Dot grid behind the canvas. EditorCanvas moves it with pan and zoom. */
 .pf-canvas-dots {
-  background-color: #f1f3f1;
-  background-image: radial-gradient(circle, rgba(11, 70, 53, 0.16) 1px, transparent 1.3px);
+  background-color: #f3f2f9;
+  background-image: radial-gradient(circle, rgba(var(--pf-rgb), 0.16) 1px, transparent 1.3px);
   background-size: 24px 24px;
 }
 
 /* Floating tool cards that sit on top of the canvas */
 .pf-float {
   background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(11, 70, 53, 0.1);
+  border: 1px solid rgba(var(--pf-rgb), 0.1);
   border-radius: 14px;
   box-shadow: 0 1px 2px rgba(16, 24, 20, 0.06), 0 8px 24px -6px rgba(16, 24, 20, 0.16);
   backdrop-filter: blur(10px);
@@ -77,7 +82,7 @@ h1, h2, h3, h4 {
   transition: background-color 150ms ease, color 150ms ease, transform 120ms ease;
   cursor: pointer;
 }
-.pf-tool:hover:not(:disabled) { background: rgba(11, 70, 53, 0.08); }
+.pf-tool:hover:not(:disabled) { background: rgba(var(--pf-rgb), 0.08); }
 .pf-tool:active:not(:disabled) { transform: scale(0.94); }
 .pf-tool:disabled { opacity: 0.35; cursor: not-allowed; }
 .pf-tool[aria-pressed="true"] { background: var(--color-primary); color: #fff; }
@@ -109,7 +114,7 @@ h1, h2, h3, h4 {
 .pf-delay-3 { animation-delay: 240ms; }
 .pf-float-y { animation: pf-float-y 5s ease-in-out infinite; }
 .pf-lift { transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease; }
-.pf-lift:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -10px rgba(11, 70, 53, 0.35); }
+.pf-lift:hover { transform: translateY(-2px); box-shadow: 0 10px 24px -10px rgba(var(--pf-rgb), 0.35); }
 .pf-press { transition: transform 120ms ease; }
 .pf-press:active { transform: scale(0.97); }
 .pf-shimmer {
@@ -125,7 +130,7 @@ h1, h2, h3, h4 {
   width: 100%;
   height: 6px;
   border-radius: 999px;
-  background: linear-gradient(to right, var(--color-primary) var(--pf-fill, 50%), rgba(11, 70, 53, 0.14) var(--pf-fill, 50%));
+  background: linear-gradient(to right, var(--color-primary) var(--pf-fill, 50%), rgba(var(--pf-rgb), 0.14) var(--pf-fill, 50%));
   cursor: pointer;
 }
 .pf-range::-webkit-slider-thumb {
@@ -151,4 +156,102 @@ h1, h2, h3, h4 {
 @media (prefers-reduced-motion: reduce) {
   .pf-pop-in, .pf-fade-up, .pf-float-y, .pf-shimmer { animation: none !important; }
   .pf-lift, .pf-lift:hover { transform: none; }
+}
+
+/* ---------- Site-wide look ---------- */
+/* Main call-to-action button: violet to raspberry gradient */
+.pf-cta {
+  background-image: linear-gradient(135deg, #5B3FE0 0%, #8B3FD9 50%, #D63A7A 100%);
+  color: #fff;
+  box-shadow: 0 10px 30px -10px rgba(139, 63, 217, 0.65);
+  transition: transform 160ms ease, box-shadow 200ms ease, filter 160ms ease;
+}
+.pf-cta:hover:not(:disabled) { filter: brightness(1.07); box-shadow: 0 14px 36px -10px rgba(139, 63, 217, 0.8); transform: translateY(-1px); }
+.pf-cta:active:not(:disabled) { transform: scale(0.98); }
+.pf-cta:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* Gradient text for headlines */
+.pf-gradient-text {
+  background-image: linear-gradient(100deg, #A78BFA 0%, #F472B6 55%, #FDBA74 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.pf-gradient-text-dark {
+  background-image: linear-gradient(100deg, #4B32C3 0%, #8B3FD9 50%, #D63A7A 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Dark "night" stage with soft colour glows (home hero, previews) */
+.pf-night {
+  background-color: var(--color-night);
+  background-image:
+    radial-gradient(60% 55% at 78% 30%, rgba(139, 63, 217, 0.45) 0%, transparent 70%),
+    radial-gradient(45% 45% at 15% 85%, rgba(214, 58, 122, 0.28) 0%, transparent 70%),
+    radial-gradient(40% 40% at 10% 10%, rgba(91, 63, 224, 0.35) 0%, transparent 70%);
+  color: #fff;
+}
+/* Light stage behind 3D boxes */
+.pf-stage {
+  background-image:
+    radial-gradient(70% 60% at 50% 35%, #ffffff 0%, rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #F4F1FF 0%, #ECE7FB 100%);
+}
+/* White card */
+.pf-card {
+  background: #fff;
+  border: 1px solid rgba(var(--pf-rgb), 0.1);
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgba(23, 20, 43, 0.04), 0 12px 32px -16px rgba(23, 20, 43, 0.18);
+}
+/* Glass card on dark backgrounds */
+.pf-glass {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(14px);
+}
+/* Selectable option row (box types, styles) */
+.pf-option {
+  border: 1.5px solid rgba(var(--pf-rgb), 0.12);
+  background: #fff;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease, background-color 160ms ease;
+  cursor: pointer;
+}
+.pf-option:hover { border-color: rgba(var(--pf-rgb), 0.4); }
+.pf-option[aria-pressed="true"], .pf-option[aria-checked="true"] {
+  border-color: var(--color-primary);
+  background: linear-gradient(180deg, #fff 0%, #F6F3FF 100%);
+  box-shadow: 0 0 0 4px rgba(var(--pf-rgb), 0.12);
+}
+.pf-option:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+/* Toggle switch */
+.pf-switch {
+  position: relative; width: 44px; height: 26px; border-radius: 999px;
+  background: rgba(23, 20, 43, 0.18); transition: background-color 180ms ease; flex-shrink: 0; cursor: pointer;
+}
+.pf-switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.25); transition: transform 180ms ease;
+}
+.pf-switch[aria-checked="true"] { background: var(--color-primary); }
+.pf-switch[aria-checked="true"]::after { transform: translateX(18px); }
+.pf-switch:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+
+@keyframes pf-glow-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.06); }
+}
+.pf-glow-pulse { animation: pf-glow-pulse 6s ease-in-out infinite; }
+@keyframes pf-step-in {
+  from { opacity: 0; translate: 16px 0; }
+  to { opacity: 1; translate: 0 0; }
+}
+.pf-step-in { animation: pf-step-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pf-glow-pulse, .pf-step-in { animation: none !important; }
+  .pf-cta:hover { transform: none; }
 }

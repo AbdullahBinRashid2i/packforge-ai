@@ -1,6 +1,8 @@
 "use client";
 
 import Icon from "./ui/Icons";
+import StyleControls from "./StyleControls";
+import { DEFAULT_MERGE } from "../lib/effects";
 
 const FONT_OPTIONS = [
   "Inter",
@@ -21,12 +23,25 @@ const LIGHTING_PRESETS = [
   { name: "Pop", brightness: 0.04, contrast: 0.2, saturation: 0.22, hue: 0 },
 ];
 
+// Which "Light comes from" chip matches a light (name or angle in degrees)
+function lightChip(light) {
+  if (typeof light !== "number") return light || "front";
+  const a = ((light % 360) + 540) % 360 - 180; // -180..180
+  if (a > 135 || a < -165) return "left";
+  if (a >= -165 && a < -110) return "front";
+  if (a >= -110 && a < -60) return "top";
+  if (a >= -60 && a <= 45) return "right";
+  return "front";
+}
+
 // Right panel: Properties of selected item (including Lighting) + Layers list
 export default function LayersPanel({
   layers,
   selectedItem,
   onUpdateProp,
   onApplyEffects,
+  onApplyStyle,
+  onMergeImage,
   onApplyLighting,
   onRelightImage,
   relighting,
@@ -45,7 +60,7 @@ export default function LayersPanel({
       selectedItem.type === "textbox");
   const isImage = selectedItem && selectedItem.type === "image";
   const isShape =
-    selectedItem && (selectedItem.type === "rect" || selectedItem.type === "line");
+    selectedItem && !isText && !isImage;
 
   const currentLighting = {
     brightness: selectedItem?.brightness ?? 0,
@@ -114,16 +129,7 @@ export default function LayersPanel({
             </div>
 
             <div className="flex items-center justify-between gap-3 pt-1">
-              <label className="flex items-center gap-2 text-xs text-ink/75 cursor-pointer">
-                <span>Color</span>
-                <input
-                  type="color"
-                  value={selectedItem.fill}
-                  onChange={(e) => onUpdateProp("fill", e.target.value)}
-                  className="w-9 h-8 rounded cursor-pointer border border-primary/20"
-                />
-              </label>
-
+              <span className="text-[11px] text-ink/60">Color, gradient &amp; shadow: see Style below</span>
               <button
                 type="button"
                 onClick={() =>
@@ -183,130 +189,8 @@ export default function LayersPanel({
               )}
             </div>
 
-            {/* Photoshop-style Text Effects: Shadow/Glow, Stroke, Gradient, Spacing, Skew */}
+            {/* Letter spacing & slant (shadow, outline and gradient are in the Style card) */}
             <div className="border-t border-primary/10 pt-3 space-y-2.5">
-              <div className="text-[11px] font-semibold text-primary">
-                Effects (Shadow, Stroke, Gradient)
-              </div>
-
-              {/* Shadow / Glow */}
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onApplyEffects?.({
-                      shadowEnabled: !selectedItem.shadowEnabled,
-                      shadowColor: selectedItem.shadowColor || "rgba(0,0,0,0.35)",
-                      shadowBlur: selectedItem.shadowBlur ?? 12,
-                      shadowOffsetY: selectedItem.shadowOffsetY ?? 4,
-                    })
-                  }
-                  className={`px-2.5 py-1 rounded-[10px] text-[11px] font-semibold border cursor-pointer ${
-                    selectedItem.shadowEnabled
-                      ? "bg-primary text-white border-primary"
-                      : "bg-bg text-ink border-primary/15 hover:border-primary"
-                  }`}
-                >
-                  {selectedItem.shadowEnabled ? "Shadow / Glow: ON" : "+ Shadow / Glow"}
-                </button>
-                {selectedItem.shadowEnabled && (
-                  <input
-                    type="color"
-                    value={
-                      selectedItem.shadowColor?.startsWith("#")
-                        ? selectedItem.shadowColor
-                        : "#000000"
-                    }
-                    onChange={(e) =>
-                      onApplyEffects?.({
-                        shadowEnabled: true,
-                        shadowColor: e.target.value,
-                        shadowBlur: selectedItem.shadowBlur ?? 12,
-                        shadowOffsetY: selectedItem.shadowOffsetY ?? 4,
-                      })
-                    }
-                    className="w-7 h-7 rounded border border-primary/20 cursor-pointer"
-                    title="Shadow / Glow color"
-                  />
-                )}
-              </div>
-
-              {selectedItem.shadowEnabled && (
-                <label className="block text-[11px] text-ink/75">
-                  Glow / Blur ({selectedItem.shadowBlur ?? 12}px)
-                  <input
-                    type="range"
-                    min="0"
-                    max="35"
-                    value={selectedItem.shadowBlur ?? 12}
-                    onChange={(e) =>
-                      onApplyEffects?.({
-                        shadowEnabled: true,
-                        shadowColor: selectedItem.shadowColor || "#000000",
-                        shadowBlur: Number(e.target.value),
-                        shadowOffsetY: selectedItem.shadowOffsetY ?? 4,
-                      })
-                    }
-                    className="w-full accent-primary cursor-pointer"
-                  />
-                </label>
-              )}
-
-              {/* Text Outline / Stroke */}
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-ink/75">
-                  Outline ({selectedItem.strokeWidth ?? 0}px)
-                </span>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="color"
-                    value={selectedItem.stroke || "#FFFFFF"}
-                    onChange={(e) =>
-                      onApplyEffects?.({
-                        stroke: e.target.value,
-                        strokeWidth: Math.max(1, selectedItem.strokeWidth || 2),
-                      })
-                    }
-                    className="w-7 h-7 rounded border border-primary/20 cursor-pointer"
-                    title="Outline color"
-                  />
-                  <input
-                    type="range"
-                    min="0"
-                    max="8"
-                    step="0.5"
-                    value={selectedItem.strokeWidth ?? 0}
-                    onChange={(e) =>
-                      onApplyEffects?.({
-                        stroke: selectedItem.stroke || "#FFFFFF",
-                        strokeWidth: Number(e.target.value),
-                      })
-                    }
-                    className="w-20 accent-primary cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {/* Gradient Fill */}
-              <button
-                type="button"
-                onClick={() =>
-                  onApplyEffects?.({
-                    gradientEnabled: !selectedItem.hasGradient,
-                    gradStart: "#0B4635",
-                    gradEnd: "#C8941A",
-                    solidFill: selectedItem.fill || "#1B1B1B",
-                  })
-                }
-                className={`w-full py-1.5 rounded-[10px] text-[11px] font-semibold border cursor-pointer ${
-                  selectedItem.hasGradient
-                    ? "bg-accent text-white border-accent"
-                    : "bg-bg text-ink border-primary/15 hover:border-primary"
-                }`}
-              >
-                {selectedItem.hasGradient ? "Gradient Fill: ON" : "Apply Gold-Green Gradient"}
-              </button>
-
               {/* Letter Spacing & Slant */}
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-[10px] text-ink/75">
@@ -352,38 +236,11 @@ export default function LayersPanel({
         {isShape && (
           <div className="bg-white rounded-[12px] p-4 border border-primary/10 space-y-3">
             <div className="text-xs font-semibold text-primary">
-              Panel / Shape settings
+              Shape: {selectedItem.layerName}
             </div>
-
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-ink/75">Color</span>
-              <input
-                type="color"
-                value={selectedItem.fill || "#0B4635"}
-                onChange={(e) => onUpdateProp("fill", e.target.value)}
-                className="w-9 h-8 rounded cursor-pointer border border-primary/20"
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs text-ink/75 mb-1">
-                <span>Opacity</span>
-                <span className="font-semibold">
-                  {Math.round(selectedItem.opacity * 100)}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min="0.1"
-                max="1"
-                step="0.05"
-                value={selectedItem.opacity}
-                onChange={(e) =>
-                  onUpdateProp("opacity", Number(e.target.value))
-                }
-                className="w-full accent-primary cursor-pointer"
-              />
-            </div>
+            <p className="text-[11px] text-ink/60 leading-snug">
+              Change its colour, gradient, shadow and outline in the Style card below.
+            </p>
 
             <button
               type="button"
@@ -398,28 +255,90 @@ export default function LayersPanel({
         {isImage && (
           <div className="bg-white rounded-[12px] p-4 border border-primary/10 space-y-3.5">
             <div className="text-xs font-semibold text-primary">
-              Product / Logo Lighting &amp; Opacity
+              Product / Logo Lighting
             </div>
 
-            <div>
-              <div className="flex items-center justify-between text-xs text-ink/75 mb-1">
-                <span>Opacity</span>
-                <span className="font-semibold">
-                  {Math.round(selectedItem.opacity * 100)}%
-                </span>
+            {/* Merge the photo into the design: light, glow, ground shadow, colour */}
+            {onMergeImage && (
+              <div className="rounded-[12px] border border-primary/15 bg-gradient-to-br from-primary/5 to-accent/5 p-3 space-y-2.5">
+                <div className="text-[11px] font-semibold text-primary">Blend into the design</div>
+                {!selectedItem.merge ? (
+                  <>
+                    <p className="text-[10.5px] text-ink/65 leading-snug">
+                      Makes the photo look like part of the box: light from one side, a glow behind it in the box colours, a soft shadow under it and matching colours.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const { light, ...rest } = DEFAULT_MERGE;
+                        onMergeImage(rest);
+                      }}
+                      className="pf-press w-full py-2 rounded-[10px] text-xs font-semibold text-white bg-gradient-to-r from-primary to-accent hover:opacity-90 cursor-pointer"
+                    >
+                      Merge into design
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div>
+                      <div className="text-[10.5px] text-ink/70 mb-1">Light comes from</div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {[
+                          ["left", "Left"],
+                          ["top", "Top"],
+                          ["front", "Front"],
+                          ["right", "Right"],
+                        ].map(([v, label]) => (
+                          <button
+                            key={v}
+                            type="button"
+                            onClick={() => onMergeImage({ light: v })}
+                            aria-pressed={lightChip(selectedItem.merge.light) === v}
+                            className={`py-1 rounded-[8px] text-[10.5px] font-semibold border cursor-pointer ${
+                              lightChip(selectedItem.merge.light) === v
+                                ? "bg-primary text-white border-primary"
+                                : "bg-white text-ink border-primary/15 hover:border-primary"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {[
+                      ["strength", "Light & shade"],
+                      ["glow", "Glow behind"],
+                      ["ground", "Shadow under it"],
+                      ["colorMatch", "Match box colours"],
+                      ["edge", "Blend the edges"],
+                    ].map(([key, label]) => (
+                      <label key={key} className="block text-[10.5px] text-ink/75">
+                        <span className="flex justify-between">
+                          <span>{label}</span>
+                          <span className="font-semibold tabular-nums">{Math.round((selectedItem.merge[key] ?? 0) * 100)}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min="0"
+                          max="1"
+                          step="0.05"
+                          value={selectedItem.merge[key] ?? 0}
+                          onChange={(e) => onMergeImage({ [key]: Number(e.target.value) })}
+                          className="w-full accent-primary cursor-pointer"
+                        />
+                      </label>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => onMergeImage(null)}
+                      className="text-[10.5px] font-semibold text-ink/55 hover:text-error underline cursor-pointer"
+                    >
+                      Remove blending
+                    </button>
+                  </>
+                )}
               </div>
-              <input
-                type="range"
-                min="0.1"
-                max="1"
-                step="0.05"
-                value={selectedItem.opacity}
-                onChange={(e) =>
-                  onUpdateProp("opacity", Number(e.target.value))
-                }
-                className="w-full accent-primary cursor-pointer"
-              />
-            </div>
+            )}
 
             {/* 1-click non-destructive lighting presets */}
             <div className="border-t border-primary/10 pt-3 space-y-2">
@@ -520,6 +439,13 @@ export default function LayersPanel({
             >
               Delete image
             </button>
+          </div>
+        )}
+
+        {selectedItem?.style && onApplyStyle && (
+          <div className="mt-3 bg-white rounded-[12px] p-4 border border-primary/10">
+            <div className="text-xs font-semibold text-primary mb-2">Style</div>
+            <StyleControls item={selectedItem} onApplyStyle={onApplyStyle} />
           </div>
         )}
       </div>

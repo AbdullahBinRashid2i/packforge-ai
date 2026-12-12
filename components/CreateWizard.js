@@ -1,16 +1,36 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import Button from "./ui/Button";
 import StatusMessage from "./ui/StatusMessage";
+import ImageDropZone, { useImageTake } from "./ui/ImageDropZone";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { PALETTES } from "../lib/palettes";
-import { BOX_SHAPES } from "../lib/boxShapes";
+import { BOX_SHAPES, SHAPE_GROUPS, getShapesInGroup } from "../lib/boxShapes";
+import { describeSize } from "../lib/dielines/boxTypes";
 import BoxSizeDesigner, { buildLocalDieCut, checkBoxSize } from "./BoxSizeDesigner";
+import Box3D from "./Box3D";
+import SiteHeader from "./site/SiteHeader";
 
-const AI_STYLES = ["Modern", "Festive", "Minimal", "Kids", "Premium"];
+const AI_STYLES = [
+  { id: "Modern", hint: "Clean, bold type" },
+  { id: "Festive", hint: "Bright, celebratory" },
+  { id: "Minimal", hint: "Calm, lots of space" },
+  { id: "Kids", hint: "Fun, playful" },
+  { id: "Premium", hint: "Elegant, luxury" },
+];
+const STEPS = [
+  { id: 0, label: "Pack", hint: "Shape and size" },
+  { id: 1, label: "Brand", hint: "Logo and photo" },
+  { id: 2, label: "Describe", hint: "Words, style, colour" },
+];
+const PROMPT_IDEAS = [
+  "Golden butter biscuits for a family bakery",
+  "Calm herbal green tea, premium feel",
+  "Fun strawberry cereal for kids",
+  "Dark chocolate truffles gift box",
+];
 const LIGHTING_PRESETS = [
   { name: "Original", brightness: 0, contrast: 0, saturation: 0, hue: 0 },
   { name: "Studio", brightness: 0.1, contrast: 0.12, saturation: 0.05, hue: 0 },
@@ -30,6 +50,8 @@ export default function CreateWizard() {
   const [baseShape, setBaseShape] = useState(BOX_SHAPES[0]);
   const [sizeDims, setSizeDims] = useState(BOX_SHAPES[0].defaultSize);
   const [sizeIsCustom, setSizeIsCustom] = useState(false);
+  // Shape picker tab: boxes / bottles, jars & cans / pouches & wrappers
+  const [shapeGroup, setShapeGroup] = useState(BOX_SHAPES[0].group || "box");
   const [dieCutLoading, setDieCutLoading] = useState(false);
 
   const [logoDataUrl, setLogoDataUrl] = useState(null);
@@ -44,26 +66,55 @@ export default function CreateWizard() {
   const [colorChoice, setColorChoice] = useState("auto");
   const [useMagicPrompt, setUseMagicPrompt] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
+  const [step, setStep] = useState(0);
+  const [promptError, setPromptError] = useState(false);
+  const [previewH, setPreviewH] = useState(440);
+  useEffect(() => {
+    const fit = () => setPreviewH(window.innerWidth < 1024 ? 300 : 440);
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, []);
 
-  const readImageFile = (file, maxMb, onDone) => {
-    if (!file) return;
-    if (file.size > maxMb * 1024 * 1024) {
-      setErrorMsg(`File is too large. Please pick an image under ${maxMb} MB.`);
-      return;
-    }
-    setErrorMsg(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        onDone(reader.result, file.name);
+  // /create?box=hang-tab (from the home page box list) preselects that box
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("box");
+    const shape = BOX_SHAPES.find((b) => b.id === id);
+    if (shape) handlePickShape(shape);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Logo and product photo: pick a file, drag and drop, or paste (Ctrl+V / Paste button).
+  // Same rules as before: logo PNG/JPG/SVG up to 2 MB, photo PNG/JPG up to 3 MB.
+  const logoInput = useImageTake({
+    rules: { types: ["png", "jpeg", "svg"], maxMb: 2, what: "logo" },
+    onImage: async (url, name) => {
+      // Take a plain background (white card etc.) off the logo
+      let clean = url;
+      try {
+        const { cleanUpLogo } = await import("../lib/logoCleanup");
+        clean = (await cleanUpLogo(url, { relight: false })).url;
+      } catch {
+        clean = url;
       }
-    };
-    reader.readAsDataURL(file);
-  };
+      setLogoDataUrl(clean);
+      setLogoName(name);
+    },
+    onError: setErrorMsg,
+  });
+  const productInput = useImageTake({
+    rules: { types: ["png", "jpeg"], maxMb: 3, what: "product photo" },
+    onImage: (url, name) => {
+      setProductDataUrl(url);
+      setProductName(name);
+    },
+    onError: setErrorMsg,
+  });
 
   // Pick a preset die-cut: back to its normal size
   const handlePickShape = (shape) => {
     setBaseShape(shape);
+    setShapeGroup(shape.group || "box");
     setSelectedShape(shape);
     setFlatDimensions(shape.flatDimensions);
     setSizeDims(shape.defaultSize);
@@ -151,7 +202,8 @@ export default function CreateWizard() {
   const handleStartGenerate = (e) => {
     e.preventDefault();
     if (!prompt.trim()) {
-      setErrorMsg("Please write a short 1-2 line description of your product box.");
+      setStep(2);
+      setPromptError(true);
       return;
     }
 
@@ -176,400 +228,475 @@ export default function CreateWizard() {
     }
   };
 
+  const colorLabel =
+    colorChoice === "auto" ? "Auto (AI picks)" : PALETTES.find((p) => p.id === colorChoice)?.label || colorChoice;
+  const colorDot = colorChoice === "auto" ? null : PALETTES.find((p) => p.id === colorChoice)?.colors;
+  const shapeTitle = (baseShape?.name || "").replace(" (real die-cut)", "");
+  const canNext = step < 2;
+
   return (
     <div className="min-h-screen flex flex-col bg-bg text-ink">
-      {/* Header */}
-      <header className="w-full border-b border-primary/10 bg-white/90">
-        <div className="max-w-5xl mx-auto px-6 py-4 flex items-center justify-between">
-          <Link
-            href="/"
-            className="text-xl font-bold tracking-tight text-primary"
-            style={{ fontFamily: "var(--font-poppins)" }}
-          >
-            PackForge AI
+      <SiteHeader />
+
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-8 lg:py-10">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-sm font-bold uppercase tracking-widest text-accent">New design</p>
+            <h1 className="mt-1 text-3xl font-extrabold sm:text-4xl">{baseShape?.group === "label" ? "Create your label" : baseShape?.group === "pouch" ? "Create your pouch" : "Create your box"}</h1>
+          </div>
+          <Link href="/editor" className="text-sm font-semibold text-ink/60 hover:text-primary">
+            Skip AI and start from a blank editor →
           </Link>
-          <nav className="flex items-center gap-6 text-sm font-medium">
-            <Link href="/" className="text-ink/80 hover:text-primary transition">
-              Home
-            </Link>
-            <Link href="/create" className="text-primary font-semibold">
-              New Design
-            </Link>
-            <Link href="/editor" className="text-ink/80 hover:text-primary transition">
-              Studio Editor
-            </Link>
-          </nav>
-        </div>
-      </header>
-
-      <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-10 space-y-8">
-        <div className="text-center space-y-2">
-          <span className="inline-block px-3 py-1 rounded-full bg-panel text-primary text-xs font-semibold uppercase tracking-wide">
-            Guided Packaging Setup
-          </span>
-          <h1 className="text-3xl font-bold text-primary">
-            Set up your box in 3 quick steps
-          </h1>
-          <p className="text-sm text-ink/70 max-w-xl mx-auto">
-            Upload your logo and product photo (optional), describe your product,
-            and AI designs the entire box for you.
-          </p>
         </div>
 
-        {errorMsg && <StatusMessage>{errorMsg}</StatusMessage>}
-
-        <form onSubmit={handleStartGenerate} className="space-y-6">
-          {/* STEP 1: BOX SHAPE & SIZE */}
-          <section className="bg-panel rounded-[12px] p-5 border border-primary/10 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-semibold text-primary">
-                1. Pick a box shape or size
-              </h2>
-              <span className="text-[11px] text-ink/60">
-                Pick a die-cut, then drag the sliders or type exact mm.
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {BOX_SHAPES.map((shape) => {
-                const active = baseShape?.id === shape.id;
-                return (
-                  <button
-                    key={shape.id}
-                    type="button"
-                    onClick={() => handlePickShape(shape)}
-                    aria-pressed={active}
-                    className={`pf-lift p-3 rounded-[12px] border text-left flex items-center gap-3 cursor-pointer ${
-                      active
-                        ? "bg-white border-primary ring-2 ring-primary/20 shadow-sm"
-                        : "bg-white/80 border-primary/10 hover:border-primary/40"
+        {/* Stepper */}
+        <ol className="mt-7 flex items-stretch gap-2 sm:gap-3" aria-label="Steps">
+          {STEPS.map((st) => {
+            const done = step > st.id;
+            const active = step === st.id;
+            return (
+              <li key={st.id} className="flex-1">
+                <button
+                  type="button"
+                  onClick={() => setStep(st.id)}
+                  aria-current={active ? "step" : undefined}
+                  className={`group w-full h-full flex items-center gap-3 rounded-2xl border px-3 py-3 text-left transition cursor-pointer sm:px-4 ${
+                    active
+                      ? "border-primary bg-white shadow-[0_0_0_4px_rgba(75,50,195,0.10)]"
+                      : "border-primary/10 bg-white/60 hover:bg-white"
+                  }`}
+                >
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold transition ${
+                      done ? "bg-success text-white" : active ? "bg-gradient-to-br from-primary to-accent text-white" : "bg-panel text-ink/50"
                     }`}
                   >
-                    <img
-                      src={shape.svgUrl}
-                      alt=""
-                      className="w-12 h-10 object-contain shrink-0"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-primary truncate">
-                        {shape.name}
-                      </div>
-                      <div className="text-[11px] text-ink/65 truncate">
-                        {shape.subtitle}
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Custom size with live 3D box */}
-            <div className="bg-white rounded-[12px] p-4 border border-primary/10 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-primary">
-                  Box size <span className="font-normal text-ink/60">(custom die-cut)</span>
-                </h3>
-                <span className="text-[11px] text-ink/65">
-                  Using: <strong className="text-ink">{selectedShape.name}</strong>
-                  {flatDimensions && (
-                    <> · flat {flatDimensions.width} × {flatDimensions.height} mm</>
-                  )}
-                </span>
-              </div>
-              <BoxSizeDesigner shape={baseShape} value={sizeDims} onChange={handleSizeChange} />
-              {!baseShape?.boxType && (
-                <div className="flex items-center justify-between gap-3 border-t border-primary/10 pt-3">
-                  <span className="text-[11px] text-ink/65">
-                    This die-cut comes from the die-cut service. Press the button to make it at your size.
+                    {done ? (
+                      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+                    ) : (
+                      st.id + 1
+                    )}
                   </span>
-                  <button
-                    type="button"
-                    disabled={dieCutLoading || !sizeIsCustom}
-                    onClick={handleFetchCustomDieCut}
-                    className="pf-press shrink-0 px-4 py-2 rounded-[12px] bg-primary text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50 cursor-pointer"
-                  >
-                    {dieCutLoading ? "Making die-cut..." : "Make die-cut at this size"}
-                  </button>
+                  <span className="min-w-0">
+                    <span className={`block text-sm font-bold ${active ? "text-primary" : "text-ink/80"}`}>{st.label}</span>
+                    <span className="hidden truncate text-xs text-ink/55 sm:block">{st.hint}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+
+        {errorMsg && <StatusMessage className="mt-5">{errorMsg}</StatusMessage>}
+
+        <form onSubmit={handleStartGenerate} className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(380px,520px)] lg:items-start">
+          {/* LEFT: one step at a time */}
+          <div className="pf-card p-5 sm:p-7">
+            {step === 0 && (
+              <div key="s0" className="pf-step-in space-y-7">
+                <div>
+                  <h2 className="text-xl font-bold">What are you packing?</h2>
+                  <p className="mt-1 text-sm text-ink/60">A box, a label for a bottle, jar or can, or a pouch. Every one is a real print-ready die-cut.</p>
                 </div>
-              )}
-            </div>
-          </section>
+                <div role="tablist" aria-label="Kind of pack" className="flex flex-wrap gap-1.5 rounded-full bg-panel p-1">
+                  {SHAPE_GROUPS.map((g) => {
+                    const on = shapeGroup === g.id;
+                    return (
+                      <button
+                        key={g.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={on}
+                        onClick={() => {
+                          setShapeGroup(g.id);
+                          // Jump straight to the first shape of that kind
+                          if ((baseShape?.group || "box") !== g.id) handlePickShape(getShapesInGroup(g.id)[0]);
+                        }}
+                        className={`flex-1 whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold transition cursor-pointer ${on ? "bg-white text-primary shadow-sm" : "text-ink/60 hover:text-ink"}`}
+                      >
+                        {g.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div role="radiogroup" aria-label="Pack shape" className="flex flex-col gap-2.5">
+                  {getShapesInGroup(shapeGroup).map((shape) => {
+                    const active = baseShape?.id === shape.id;
+                    const [size, use] = (shape.subtitle || "").split(" • ");
+                    return (
+                      <button
+                        key={shape.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => handlePickShape(shape)}
+                        className="pf-option flex w-full items-center gap-4 rounded-2xl p-3 text-left"
+                      >
+                        <span className="flex h-14 w-16 shrink-0 items-center justify-center rounded-xl bg-panel p-1.5">
+                          <img src={shape.svgUrl} alt="" className="max-h-full max-w-full object-contain" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-bold text-ink">{shape.name.replace(" (real die-cut)", "")}</span>
+                          <span className="block text-sm text-ink/60">{use}</span>
+                        </span>
+                        <span className="hidden shrink-0 rounded-full bg-panel px-3 py-1 text-xs font-semibold text-ink/70 sm:inline">{size}</span>
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${active ? "border-primary" : "border-ink/20"}`}
+                          aria-hidden="true"
+                        >
+                          {active && <span className="h-2.5 w-2.5 rounded-full bg-primary" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-          {/* STEP 2: OPTIONAL BRAND LOGO & PRODUCT PHOTO + LIGHTING */}
-          <section className="bg-panel rounded-[12px] p-5 border border-primary/10 space-y-4">
-            <div>
-              <h2 className="text-lg font-semibold text-primary">
-                2. Upload your Logo &amp; Product Photo{" "}
-                <span className="text-xs font-normal text-ink/60">(Optional)</span>
-              </h2>
-              <p className="text-xs text-ink/70 mt-0.5">
-                If you upload them, AI places your real logo and product automatically.
-                Leave empty if you want AI to create everything from scratch.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Logo uploader */}
-              <div className="bg-white rounded-[12px] p-4 border border-primary/15 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-primary">Brand Logo</span>
-                  {logoDataUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLogoDataUrl(null);
-                        setLogoName("");
-                      }}
-                      className="text-xs text-error hover:underline cursor-pointer"
-                    >
-                      Remove
-                    </button>
+                <div className="border-t border-primary/10 pt-6 space-y-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <h3 className="text-base font-bold">Size in millimetres</h3>
+                    <span className="text-xs text-ink/55">Drag the sliders or type exact numbers</span>
+                  </div>
+                  <BoxSizeDesigner shape={baseShape} value={sizeDims} onChange={handleSizeChange} showBox={false} />
+                  {!baseShape?.boxType && (
+                    <div className="flex flex-col gap-3 rounded-2xl bg-panel p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <span className="text-sm text-ink/70">
+                        This box comes from the online die-cut service. Press the button to make it at your new size.
+                      </span>
+                      <button
+                        type="button"
+                        disabled={dieCutLoading || !sizeIsCustom}
+                        onClick={handleFetchCustomDieCut}
+                        className="shrink-0 rounded-full bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        {dieCutLoading ? "Making die-cut…" : "Make die-cut at this size"}
+                      </button>
+                    </div>
                   )}
+                </div>
+              </div>
+            )}
+
+            {step === 1 && (
+              <div key="s1" className="pf-step-in space-y-6">
+                <div>
+                  <h2 className="text-xl font-bold">Add your brand <span className="text-base font-medium text-ink/45">(optional)</span></h2>
+                  <p className="mt-1 text-sm text-ink/60">
+                    Upload your logo and a product photo and the AI puts them on the box. Skip this and the AI makes everything.
+                  </p>
                 </div>
 
                 <input
                   ref={logoInputRef}
                   type="file"
                   accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    readImageFile(f, 2, (url, name) => {
-                      setLogoDataUrl(url);
-                      setLogoName(name);
-                    });
-                  }}
+                  onChange={logoInput.fromInput}
                   className="hidden"
                 />
-
-                {logoDataUrl ? (
-                  <div className="h-28 rounded-lg bg-bg border border-primary/10 flex items-center justify-center p-2">
-                    <img src={logoDataUrl} alt={logoName} className="max-h-full max-w-full object-contain" />
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => logoInputRef.current?.click()}
-                    className="w-full h-28 rounded-lg border-2 border-dashed border-primary/25 hover:border-primary bg-bg/60 flex flex-col items-center justify-center text-xs text-ink/70 cursor-pointer transition"
-                  >
-                    <span className="font-semibold text-primary">Click to upload logo</span>
-                    <span className="mt-1">PNG, JPG, or SVG (optional)</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Product photo uploader + lighting harmonizer */}
-              <div className="bg-white rounded-[12px] p-4 border border-primary/15 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold text-primary">Product Photo</span>
-                  {productDataUrl && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProductDataUrl(null);
-                        setProductName("");
-                      }}
-                      className="text-xs text-error hover:underline cursor-pointer"
-                    >
-                      Remove
-                    </button>
-                  )}
-                </div>
-
                 <input
                   ref={productInputRef}
                   type="file"
                   accept=".png,.jpg,.jpeg,image/png,image/jpeg"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    readImageFile(f, 3, (url, name) => {
-                      setProductDataUrl(url);
-                      setProductName(name);
-                    });
-                  }}
+                  onChange={productInput.fromInput}
                   className="hidden"
                 />
 
-                {productDataUrl ? (
-                  <div className="space-y-2.5">
-                    <div className="h-28 rounded-lg bg-bg border border-primary/10 flex items-center justify-center p-2">
-                      <img
-                        src={productDataUrl}
-                        alt={productName}
-                        className="max-h-full max-w-full object-contain transition"
-                        style={{
-                          filter: `brightness(${1 + lightingPreset.brightness}) contrast(${1 + lightingPreset.contrast}) saturate(${1 + lightingPreset.saturation})`,
-                        }}
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {LIGHTING_PRESETS.map((p) => (
-                        <button
-                          key={p.name}
-                          type="button"
-                          onClick={() => setLightingPreset(p)}
-                          className={`px-2 py-1 rounded-lg text-[11px] font-medium border cursor-pointer ${
-                            lightingPreset.name === p.name
-                              ? "bg-primary text-white border-primary"
-                              : "bg-bg text-ink border-primary/15"
-                          }`}
-                        >
-                          {p.name}
+                {[
+                  {
+                    key: "logo",
+                    title: "Brand logo",
+                    help: "PNG, JPG or SVG, up to 2 MB",
+                    url: logoDataUrl,
+                    name: logoName,
+                    pick: () => logoInputRef.current?.click(),
+                    input: logoInput,
+                    clear: () => { setLogoDataUrl(null); setLogoName(""); },
+                    icon: <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12L4 7.5" />,
+                  },
+                  {
+                    key: "product",
+                    title: "Product photo",
+                    help: "PNG or JPG, up to 3 MB",
+                    url: productDataUrl,
+                    name: productName,
+                    pick: () => productInputRef.current?.click(),
+                    input: productInput,
+                    clear: () => { setProductDataUrl(null); setProductName(""); },
+                    icon: <><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><circle cx="9" cy="10" r="1.8" /><path d="M20.5 16l-5-5-9 8.5" /></>,
+                  },
+                ].map((u) => (
+                  <ImageDropZone
+                    key={u.key}
+                    take={u.input.take}
+                    onError={setErrorMsg}
+                    what={u.title.toLowerCase()}
+                    dropLabel={`Drop your ${u.title.toLowerCase()} here`}
+                    className="rounded-2xl border border-primary/10 p-4"
+                  >
+                    <div className="flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={u.pick}
+                        className={`flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl transition cursor-pointer ${
+                          u.url ? "bg-panel" : "border-2 border-dashed border-primary/25 bg-panel/60 text-primary hover:border-primary"
+                        }`}
+                        aria-label={u.url ? `Change ${u.title.toLowerCase()}` : `Upload ${u.title.toLowerCase()}`}
+                      >
+                        {u.url ? (
+                          <img
+                            src={u.url}
+                            alt={u.name}
+                            className="max-h-full max-w-full object-contain p-1.5"
+                            style={u.key === "product" ? { filter: `brightness(${1 + lightingPreset.brightness}) contrast(${1 + lightingPreset.contrast}) saturate(${1 + lightingPreset.saturation})` } : undefined}
+                          />
+                        ) : (
+                          <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{u.icon}</svg>
+                        )}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold">{u.title}</p>
+                        <p className="truncate text-sm text-ink/55">{u.url ? u.name : u.help}</p>
+                        <p className="truncate text-xs text-ink/40">Drag a file here, or point here and press Ctrl+V</p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <button type="button" onClick={u.pick} className="rounded-full border border-primary/20 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/5 cursor-pointer">
+                          {u.url ? "Change" : "Upload"}
                         </button>
-                      ))}
+                        <button
+                          type="button"
+                          onClick={u.input.paste}
+                          title={`Paste a copied image as your ${u.title.toLowerCase()}`}
+                          className="rounded-full border border-primary/20 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/5 cursor-pointer"
+                        >
+                          Paste
+                        </button>
+                        {u.url && (
+                          <button type="button" onClick={u.clear} className="rounded-full px-3 py-2 text-sm font-semibold text-error hover:bg-error/10 cursor-pointer">
+                            Remove
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={relighting}
-                      onClick={handleAIRelight}
-                      className="w-full py-1.5 px-3 rounded-[10px] bg-primary/10 text-primary text-xs font-semibold hover:bg-primary hover:text-white transition cursor-pointer disabled:opacity-60"
-                    >
-                      {relighting ? "Matching studio lighting..." : "AI Match Lighting & Clean BG"}
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => productInputRef.current?.click()}
-                    className="w-full h-28 rounded-lg border-2 border-dashed border-primary/25 hover:border-primary bg-bg/60 flex flex-col items-center justify-center text-xs text-ink/70 cursor-pointer transition"
-                  >
-                    <span className="font-semibold text-primary">Click to upload product</span>
-                    <span className="mt-1">PNG or JPG (optional)</span>
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
 
-          {/* STEP 3: PROMPT & MAGIC PROMPT */}
-          <section className="bg-panel rounded-[12px] p-5 border border-primary/10 space-y-4">
-            <h2 className="text-lg font-semibold text-primary">
-              3. Describe your product box
-            </h2>
-
-            <textarea
-              rows={3}
-              maxLength={400}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="e.g. Golden butter biscuit box for Mama's Bakery with chocolate chips"
-              className="w-full rounded-[12px] border border-primary/20 bg-white px-4 py-3 text-sm text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary resize-none"
-            />
-
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-primary">Style &amp; Fonts</div>
-              <div className="flex flex-wrap gap-2">
-                {AI_STYLES.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    onClick={() => setStyle(s)}
-                    className={`px-3.5 py-1.5 rounded-[12px] text-xs font-semibold border transition cursor-pointer ${
-                      style === s
-                        ? "bg-primary text-white border-primary"
-                        : "bg-white text-ink/80 border-primary/15 hover:border-primary"
-                    }`}
-                  >
-                    {s}
-                  </button>
+                    {u.key === "product" && u.url && (
+                      <div className="mt-4 space-y-3 border-t border-primary/10 pt-4">
+                        <p className="text-sm font-semibold">Lighting</p>
+                        <div className="flex flex-wrap gap-2">
+                          {LIGHTING_PRESETS.map((p) => (
+                            <button
+                              key={p.name}
+                              type="button"
+                              onClick={() => setLightingPreset(p)}
+                              aria-pressed={lightingPreset.name === p.name}
+                              className="pf-option rounded-full px-4 py-1.5 text-sm font-semibold"
+                            >
+                              {p.name}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={relighting}
+                          onClick={handleAIRelight}
+                          className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15 disabled:opacity-60 cursor-pointer"
+                        >
+                          {relighting ? "Matching studio lighting…" : "AI: match lighting and clean the background"}
+                        </button>
+                      </div>
+                    )}
+                  </ImageDropZone>
                 ))}
               </div>
-            </div>
+            )}
 
-            {/* Main color round swatches */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-primary">Main color</span>
-                <span className="text-ink/70">
-                  {colorChoice === "auto"
-                    ? "Auto"
-                    : PALETTES.find((p) => p.id === colorChoice)?.label || colorChoice}
-                </span>
+            {step === 2 && (
+              <div key="s2" className="pf-step-in space-y-7">
+                <div>
+                  <label htmlFor="create-prompt" className="text-xl font-bold">Describe your product</label>
+                  <p className="mt-1 text-sm text-ink/60">One or two lines is enough. Say what it is, who it is for and the feeling you want.</p>
+                  <textarea
+                    id="create-prompt"
+                    rows={4}
+                    maxLength={400}
+                    value={prompt}
+                    onChange={(e) => {
+                      setPrompt(e.target.value);
+                      if (e.target.value.trim()) setPromptError(false);
+                    }}
+                    aria-invalid={promptError}
+                    aria-describedby={promptError ? "prompt-error" : undefined}
+                    placeholder="e.g. Golden butter biscuit box for Mama's Bakery with chocolate chips"
+                    className={`mt-4 w-full resize-none rounded-2xl border bg-white px-4 py-3.5 text-base text-ink placeholder:text-ink/40 focus:outline-none focus:ring-4 ${
+                      promptError ? "border-error focus:ring-error/15" : "border-primary/20 focus:border-primary focus:ring-primary/10"
+                    }`}
+                  />
+                  <div className="mt-1.5 flex items-start justify-between gap-3">
+                    {promptError ? (
+                      <p id="prompt-error" role="alert" className="text-sm font-medium text-error">Please write a short description first.</p>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="text-xs text-ink/45 tabular-nums">{prompt.length}/400</span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {PROMPT_IDEAS.map((idea) => (
+                      <button
+                        key={idea}
+                        type="button"
+                        onClick={() => { setPrompt(idea); setPromptError(false); }}
+                        className="rounded-full bg-panel px-3.5 py-1.5 text-xs font-semibold text-ink/70 hover:bg-primary/10 hover:text-primary cursor-pointer"
+                      >
+                        {idea}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-base font-bold">Style</p>
+                  <div className="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Style">
+                    {AI_STYLES.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={style === s.id}
+                        onClick={() => setStyle(s.id)}
+                        className="pf-option rounded-2xl px-4 py-2.5 text-left"
+                      >
+                        <span className="block text-sm font-bold">{s.id}</span>
+                        <span className="block text-xs text-ink/55">{s.hint}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-baseline justify-between">
+                    <p className="text-base font-bold">Main colour</p>
+                    <span className="text-sm text-ink/60">{colorLabel}</span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setColorChoice("auto")}
+                      aria-pressed={colorChoice === "auto"}
+                      className="pf-option h-10 rounded-full px-4 text-sm font-semibold"
+                    >
+                      Auto
+                    </button>
+                    {PALETTES.map((p) => {
+                      const active = colorChoice === p.id;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setColorChoice(p.id)}
+                          title={p.label}
+                          aria-label={p.label}
+                          aria-pressed={active}
+                          className={`relative flex h-10 w-10 items-center justify-center rounded-full border transition cursor-pointer ${
+                            active ? "ring-2 ring-offset-2 ring-primary border-white scale-110" : "border-black/15 hover:scale-110"
+                          }`}
+                          style={{ backgroundColor: p.colors.dominant }}
+                        >
+                          <span className="h-3.5 w-3.5 rounded-full border border-white/60" style={{ backgroundColor: p.colors.accent }} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 rounded-2xl bg-panel p-4">
+                  <div>
+                    <p id="magic-label" className="text-sm font-bold">Magic Prompt</p>
+                    <p className="mt-0.5 text-sm text-ink/60">
+                      {useMagicPrompt
+                        ? "On: your short text is turned into a full creative brief so the box looks shop-ready."
+                        : "Off: the AI uses your exact words."}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={useMagicPrompt}
+                    aria-labelledby="magic-label"
+                    onClick={() => setUseMagicPrompt((v) => !v)}
+                    className="pf-switch"
+                  />
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+            )}
+
+            {/* Step buttons */}
+            <div className="mt-8 flex items-center justify-between gap-3 border-t border-primary/10 pt-6">
+              {step > 0 ? (
                 <button
                   type="button"
-                  onClick={() => setColorChoice("auto")}
-                  title="Auto (from prompt, AI, or style)"
-                  aria-label="Auto color"
-                  className={`h-7 px-3 rounded-full text-xs font-semibold border transition cursor-pointer ${
-                    colorChoice === "auto"
-                      ? "bg-primary text-white border-primary ring-2 ring-primary/25"
-                      : "bg-white text-ink/80 border-primary/20 hover:border-primary"
-                  }`}
+                  onClick={() => setStep((s) => s - 1)}
+                  className="inline-flex min-h-12 items-center gap-2 rounded-full px-5 text-sm font-semibold text-ink/70 hover:bg-panel cursor-pointer"
                 >
-                  Auto
+                  ← Back
                 </button>
-                {PALETTES.map((p) => {
-                  const active = colorChoice === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setColorChoice(p.id)}
-                      title={p.label}
-                      aria-label={p.label}
-                      aria-pressed={active}
-                      className={`w-7 h-7 rounded-full border transition cursor-pointer relative flex items-center justify-center ${
-                        active
-                          ? "ring-2 ring-offset-2 ring-primary border-white scale-110"
-                          : "border-black/20 hover:scale-105"
-                      }`}
-                      style={{ backgroundColor: p.colors.dominant }}
-                    >
-                      <span
-                        className="w-2.5 h-2.5 rounded-full border border-white/60"
-                        style={{ backgroundColor: p.colors.accent }}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
+              ) : (
+                <span />
+              )}
+              {canNext ? (
+                <button
+                  type="button"
+                  onClick={() => setStep((s) => s + 1)}
+                  className="inline-flex min-h-12 items-center gap-2 rounded-full bg-ink px-7 text-sm font-bold text-white hover:bg-ink/85 cursor-pointer"
+                >
+                  {step === 1 && !logoDataUrl && !productDataUrl ? "Skip" : "Next"} →
+                </button>
+              ) : (
+                <button type="submit" className="pf-cta inline-flex min-h-12 items-center gap-2 rounded-full px-8 text-base font-bold cursor-pointer">
+                  <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" /></svg>
+                  {baseShape?.group === "label" ? "Design my label" : baseShape?.group === "pouch" ? "Design my pouch" : "Design my box"}
+                </button>
+              )}
             </div>
-
-            {/* Magic Prompt Enhancer switch */}
-            <div className="bg-white rounded-[12px] p-3.5 border border-primary/15 flex flex-wrap items-center justify-between gap-3">
-              <div className="max-w-lg">
-                <div className="text-xs font-semibold text-primary">
-                  Magic Prompt: {useMagicPrompt ? "ON (Recommended)" : "OFF (Exact words)"}
-                </div>
-                <p className="text-[11px] text-ink/70 mt-0.5">
-                  Short 1–2 line prompts are expanded into a full creative brief (texture,
-                  lighting, typography &amp; back table) so the design looks store-ready.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUseMagicPrompt((v) => !v)}
-                className={`px-3 py-1.5 rounded-[12px] text-xs font-semibold border cursor-pointer transition ${
-                  useMagicPrompt
-                    ? "bg-primary text-white border-primary"
-                    : "bg-panel text-ink border-primary/20"
-                }`}
-              >
-                {useMagicPrompt ? "Stop Magic Prompt" : "Turn On Magic Prompt"}
-              </button>
-            </div>
-          </section>
-
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
-            <Link
-              href="/editor"
-              className="text-sm font-medium text-primary hover:underline"
-            >
-              Skip AI &amp; open blank studio editor →
-            </Link>
-
-            <Button
-              type="submit"
-              variant="accent"
-              size="lg"
-              className="w-full sm:w-auto"
-            >
-              Generate Full Packaging →
-            </Button>
           </div>
+
+          {/* RIGHT: big live 3D box + summary (stays on screen) */}
+          <aside className="order-first lg:order-none lg:sticky lg:top-24 space-y-4">
+            <div className="pf-card overflow-hidden p-2">
+              <div className="pf-stage rounded-[16px]">
+                <Box3D
+                  length={Number(sizeDims.length) || 100}
+                  width={Number(sizeDims.width) || 50}
+                  height={Number(sizeDims.height) || 150}
+                  boxType={baseShape?.boxType}
+                  size={previewH}
+                />
+              </div>
+              <div className="flex items-center justify-between px-3 pb-2 pt-3">
+                <div className="min-w-0">
+                  <p className="truncate font-bold">{shapeTitle}</p>
+                  <p className="text-sm text-ink/60 tabular-nums">
+                    {baseShape?.boxType ? describeSize(baseShape.boxType, sizeDims) : `${sizeDims.length} × ${sizeDims.width} × ${sizeDims.height} mm`}
+                    {flatDimensions && <> · flat {flatDimensions.width} × {flatDimensions.height} mm</>}
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-panel px-3 py-1 text-xs font-semibold text-ink/60">Drag to turn</span>
+              </div>
+            </div>
+
+            <dl className="pf-card grid grid-cols-2 gap-x-4 gap-y-3 p-5 text-sm">
+              <dt className="text-ink/55">Style</dt>
+              <dd className="text-right font-semibold">{style}</dd>
+              <dt className="text-ink/55">Colour</dt>
+              <dd className="flex items-center justify-end gap-2 font-semibold">
+                {colorDot && <span className="h-4 w-4 rounded-full border border-black/10" style={{ backgroundColor: colorDot.dominant }} />}
+                <span className="truncate">{colorLabel}</span>
+              </dd>
+              <dt className="text-ink/55">Logo / photo</dt>
+              <dd className="text-right font-semibold">
+                {[logoDataUrl && "Logo", productDataUrl && "Photo"].filter(Boolean).join(" + ") || "AI makes them"}
+              </dd>
+              <dt className="text-ink/55">Description</dt>
+              <dd className="truncate text-right font-semibold" title={prompt}>{prompt.trim() || "Not written yet"}</dd>
+            </dl>
+          </aside>
         </form>
       </main>
     </div>

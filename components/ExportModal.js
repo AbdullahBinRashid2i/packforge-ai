@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { jsPDF } from "jspdf";
 import { svg2pdf } from "svg2pdf.js";
+import ModalShell from "./ui/ModalShell";
 
 const CANVAS_W = 800;
 const CANVAS_H = 600;
@@ -291,15 +292,16 @@ export default function ExportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <ModalShell onClose={onClose} labelledBy="export-title" busy={exporting} panelClassName="w-full max-w-md">
       <div className="bg-bg rounded-[12px] max-w-md w-full shadow-xl border border-primary/15 overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-white border-b border-primary/10 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-primary">Export Design</h2>
+          <h2 id="export-title" className="text-lg font-bold text-primary">Export Design</h2>
           <button
             type="button"
             onClick={onClose}
-            className="px-3 py-1.5 rounded-[12px] bg-panel text-sm font-semibold text-ink hover:bg-primary hover:text-white transition cursor-pointer"
+            disabled={exporting}
+            className="px-3 py-1.5 rounded-[12px] bg-panel text-sm font-semibold text-ink hover:bg-primary hover:text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-wait"
           >
             Close
           </button>
@@ -507,6 +509,6 @@ export default function ExportModal({
           )}
         </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

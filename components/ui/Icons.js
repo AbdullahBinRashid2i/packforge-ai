@@ -59,6 +59,19 @@ const paths = {
       <path d="M4 7.4l8 4.6 8-4.6M12 12v9.2" />
     </>
   ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" />
+    </>
+  ),
+  shapes: (
+    <>
+      <rect x="3.5" y="12.5" width="8" height="8" rx="1.5" />
+      <circle cx="16.5" cy="7.5" r="4" />
+      <path d="M17 13.5l4 7h-8z" />
+    </>
+  ),
   close: <path d="M6 6l12 12M18 6L6 18" />,
   layers: <path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5M3 17.5l9 5 9-5" />,
   chevron: <path d="M6 9l6 6 6-6" />,

@@ -20,7 +20,7 @@ function paintSampleArt(model) {
   c.width = px;
   c.height = Math.round(model.flatHeight * k);
   const g = c.getContext("2d");
-  g.fillStyle = "#0B4635";
+  g.fillStyle = "#3A2A99";
   g.fillRect(0, 0, c.width, c.height);
   const face = (id) => model.faces.find((f) => f.id === id);
   const R = (f) => [f.x * k, f.y * k, f.w * k, f.h * k];
@@ -30,7 +30,7 @@ function paintSampleArt(model) {
     const f = face(id);
     if (!f) continue;
     const [x, y, w, h] = R(f);
-    g.fillStyle = "#C8941A";
+    g.fillStyle = "#E0457F";
     g.fillRect(x, y + h * 0.66, w, h * 0.07);
   }
   const front = face("front");

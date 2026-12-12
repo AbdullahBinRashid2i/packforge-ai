@@ -7,6 +7,7 @@ import { getSupabaseBrowserClient } from "../../lib/supabase/browser";
 import Button from "../../components/ui/Button";
 import Field from "../../components/ui/Field";
 import StatusMessage from "../../components/ui/StatusMessage";
+import AuthShell from "../../components/site/AuthShell";
 
 function GoogleLogo() {
   return (
@@ -66,11 +67,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="min-h-screen bg-bg flex items-center justify-center px-5 py-12">
-      <div className="w-full max-w-md bg-white rounded-2xl border border-primary/10 shadow-sm p-7">
-        <Link href="/" className="text-xl font-bold text-primary">PackForge AI</Link>
-        <h1 className="mt-8 text-2xl font-bold text-primary">Log in</h1>
-        <p className="mt-2 text-sm text-ink/65">Open your saved packaging projects.</p>
+    <AuthShell title="Welcome back" subtitle="Log in to open your saved packaging projects.">
         <Button type="button" variant="secondary" onClick={handleGoogleLogin} disabled={busy} className="mt-6 w-full justify-center gap-3">
           <GoogleLogo />
           <span>{busy ? "Connecting…" : "Continue with Google"}</span>
@@ -80,11 +77,10 @@ export default function LoginPage() {
           <Field id="login-email" label="Email" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
           <Field id="login-password" label="Password" required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
           {message && <StatusMessage>{message}</StatusMessage>}
-          <Button type="submit" disabled={busy} className="w-full">{busy ? "Logging in…" : "Log in"}</Button>
+          <Button type="submit" disabled={busy} className="pf-cta w-full !bg-transparent">{busy ? "Logging in…" : "Log in"}</Button>
         </form>
-        <p className="mt-5 text-sm text-ink/65">New here? <Link href="/signup" className="font-semibold text-primary">Create an account</Link></p>
-      </div>
-    </main>
+        <p className="mt-5 text-sm text-ink/65">New here? <Link href="/signup" className="font-semibold text-primary hover:underline">Create an account</Link></p>
+    </AuthShell>
   );
 }
 

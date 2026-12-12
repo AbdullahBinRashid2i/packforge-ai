@@ -1,8 +1,19 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import Box3D from "./Box3D";
 import Icon from "./ui/Icons";
+import LightingControls from "./LightingControls";
+
+// Box lighting choices (drawn in EditorCanvas.setBoxLighting)
+const LIGHT_MODES = [
+  { mode: "off", label: "Off", preview: "#ece9f6" },
+  { mode: "left", label: "Left", preview: "linear-gradient(90deg, #fff6e0, #8a83a8)" },
+  { mode: "top", label: "Top", preview: "linear-gradient(180deg, #fff6e0, #8a83a8)" },
+  { mode: "right", label: "Right", preview: "linear-gradient(270deg, #fff6e0, #8a83a8)" },
+  { mode: "spot", label: "Spot", preview: "radial-gradient(circle at 50% 45%, #fff6e0, #6d6690 75%)" },
+];
 
 // Edit Mode, Figma style: the whole screen is the canvas and these small cards
 // float on top of it. Nothing here changes saving, export or AI logic; every
@@ -13,6 +24,7 @@ export default function EditModeOverlay({
   statusText,
   onAiMode,
   onPreview,
+  onPoster,
   onExport,
   onSave,
   saving,
@@ -29,6 +41,11 @@ export default function EditModeOverlay({
   setShowTexture,
   onAddText,
   onAddLogo,
+  onAddProduct,
+  onBoxLighting,
+  getBoxLighting,
+  getSceneLighting,
+  onSceneLighting,
   bgColor,
   onBgColor,
   vectorOpen,
@@ -50,6 +67,14 @@ export default function EditModeOverlay({
   errorMsg,
   onDismissError,
 }) {
+  const [shapesOpen, setShapesOpen] = useState(false);
+  const [boxLight, setBoxLight] = useState({ mode: "off", strength: 0.5, tone: "warm" });
+  const [sceneLight, setSceneLight] = useState(null);
+  const changeLight = (patch) => {
+    const next = { ...boxLight, ...patch };
+    setBoxLight(next);
+    onBoxLighting?.(next);
+  };
   const sep = <span aria-hidden="true" className="mx-1 h-5 w-px bg-primary/15" />;
   const mm = boxFaces?.mm;
   const dims = mm || boxFaces?.dims;
@@ -106,6 +131,11 @@ export default function EditModeOverlay({
         <button type="button" onClick={onPreview} className="pf-press px-3 py-1.5 rounded-[10px] text-xs font-semibold text-primary bg-panel hover:bg-primary/10 cursor-pointer">
           Preview
         </button>
+        {onPoster && (
+          <button type="button" onClick={onPoster} className="pf-press px-3 py-1.5 rounded-[10px] text-xs font-semibold text-primary bg-panel hover:bg-primary/10 cursor-pointer">
+            Poster
+          </button>
+        )}
         <button type="button" onClick={onExport} className="pf-press px-3 py-1.5 rounded-[10px] text-xs font-semibold text-white bg-accent hover:opacity-90 cursor-pointer">
           Export
         </button>
@@ -143,14 +173,19 @@ export default function EditModeOverlay({
 
       {/* Left: live 3D box with the design on it */}
       {show3D && (
-        <div className="pf-float pf-pop-in pf-delay-2 absolute top-[68px] left-3 z-20 w-[236px] p-3">
+        <div className="pf-float pf-pop-in pf-delay-2 absolute top-[68px] left-3 z-20 w-[296px] p-3">
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs font-semibold text-primary flex items-center gap-1.5">
               <Icon name="cube" size={14} /> 3D box
             </span>
+            <span className="flex items-center gap-1">
+            <button type="button" onClick={onPreview} className="pf-tool !h-6 !px-2 !text-[11px]" title="Open a big 3D preview">
+              Expand
+            </button>
             <button type="button" onClick={() => setShow3D(false)} className="pf-tool !min-w-0 !h-6 !px-1" aria-label="Close 3D box" title="Close 3D box">
               <Icon name="close" size={13} />
             </button>
+            </span>
           </div>
           {dims ? (
             <Box3D
@@ -163,11 +198,11 @@ export default function EditModeOverlay({
               boxType={boxType}
               shape={shape}
               sheetUrl={boxFaces.sheetUrl}
-              size={210}
+              size={270}
               showLabel={Boolean(mm)}
             />
           ) : (
-            <div className="pf-shimmer h-[210px] rounded-[10px]" aria-label="Loading 3D box" />
+            <div className="pf-shimmer h-[270px] rounded-[10px]" aria-label="Loading 3D box" />
           )}
           <p className="text-[10px] text-ink/50 text-center mt-0.5">Updates as you edit</p>
           <div className="mt-2 pt-2 border-t border-primary/10 flex items-center justify-between text-[10px] text-ink/60">
@@ -220,9 +255,117 @@ export default function EditModeOverlay({
         <button type="button" onClick={onAddText} className="pf-tool" title="Add text" aria-label="Add text">
           <Icon name="text" size={16} /> <span className="hidden md:inline">Text</span>
         </button>
-        <button type="button" onClick={onAddLogo} className="pf-tool" title="Add logo or image (PNG, JPG, SVG up to 2 MB)" aria-label="Add logo">
+        <button type="button" onClick={onAddLogo} className="pf-tool" title="Add logo or image (PNG, JPG, SVG up to 2 MB). You can also paste one with Ctrl+V or drop a file on the canvas." aria-label="Add logo">
           <Icon name="image" size={16} /> <span className="hidden md:inline">Logo</span>
         </button>
+        {onAddProduct && (
+          <button type="button" onClick={onAddProduct} className="pf-tool" title="Add your product photo: remove background, match the box light, try other angles" aria-label="Add product photo">
+            <Icon name="image" size={16} /> <span className="hidden md:inline">Product</span>
+          </button>
+        )}
+        {onBoxLighting && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                if (!shapesOpen) {
+                  setBoxLight(getBoxLighting?.() || boxLight);
+                  setSceneLight(getSceneLighting?.() || null);
+                }
+                setShapesOpen((v) => !v);
+                setVectorOpen(false);
+              }}
+              aria-pressed={shapesOpen}
+              aria-expanded={shapesOpen}
+              className="pf-tool"
+              title="Light the whole box from one side"
+              aria-label="Box lighting"
+            >
+              <Icon name="sun" size={16} /> <span className="hidden md:inline">Lighting</span>
+            </button>
+            {shapesOpen && (
+              <div className="pf-float pf-pop-in absolute bottom-[calc(100%+10px)] left-1/2 -translate-x-1/2 w-[300px] p-3 space-y-2.5">
+                {sceneLight ? (
+                  <>
+                    <div>
+                      <div className="text-[11px] font-semibold text-primary">Light on the design</div>
+                      <p className="text-[10.5px] text-ink/60 leading-snug">Move the light: the glow behind the product, the light on the background and the shadows all follow it.</p>
+                    </div>
+                    <LightingControls
+                      value={sceneLight}
+                      onChange={(next) => {
+                        setSceneLight(next);
+                        onSceneLighting?.(next);
+                      }}
+                    />
+                  </>
+                ) : (
+                  <>
+                <div>
+                  <div className="text-[11px] font-semibold text-primary">Box lighting</div>
+                  <p className="text-[10.5px] text-ink/60 leading-snug">Light falls on the whole box, so the design looks like a real printed box in a room.</p>
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {LIGHT_MODES.map((m) => (
+                    <button
+                      key={m.mode}
+                      type="button"
+                      onClick={() => changeLight({ mode: m.mode })}
+                      aria-pressed={boxLight.mode === m.mode}
+                      className={`flex flex-col items-center gap-1 rounded-[10px] border p-1 text-[10px] font-semibold cursor-pointer pf-press ${
+                        boxLight.mode === m.mode ? "border-primary text-primary bg-primary/5" : "border-primary/10 text-ink hover:border-primary"
+                      }`}
+                    >
+                      <span className="block w-full h-7 rounded-[6px] border border-black/10" style={{ background: m.preview }} />
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                {boxLight.mode !== "off" && (
+                  <>
+                    <label className="block text-[10.5px] text-ink/75">
+                      <span className="flex justify-between">
+                        <span>Strength</span>
+                        <span className="font-semibold tabular-nums">{Math.round(boxLight.strength * 100)}%</span>
+                      </span>
+                      <input
+                        type="range"
+                        min="0.1"
+                        max="1"
+                        step="0.05"
+                        value={boxLight.strength}
+                        onChange={(e) => changeLight({ strength: Number(e.target.value) })}
+                        className="w-full accent-primary cursor-pointer"
+                      />
+                    </label>
+                    <div className="flex bg-panel rounded-[9px] p-0.5">
+                      {[
+                        ["warm", "Warm"],
+                        ["neutral", "White"],
+                        ["cool", "Cool"],
+                      ].map(([tone, label]) => (
+                        <button
+                          key={tone}
+                          type="button"
+                          onClick={() => changeLight({ tone })}
+                          aria-pressed={boxLight.tone === tone}
+                          className={`flex-1 py-1 rounded-[7px] text-[11px] font-semibold cursor-pointer ${
+                            boxLight.tone === tone ? "bg-white text-primary shadow-sm" : "text-ink/60 hover:text-primary"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                  </>
+                )}
+                <p className="text-[10px] text-ink/50 leading-snug">Tip: click your product photo and use “Merge into design” in the right card.</p>
+              </div>
+            )}
+          </div>
+        )}
         <label className="pf-tool" title="Box color">
           <span className="relative w-4 h-4 rounded-full border border-black/15" style={{ background: bgColor }} />
           <span className="hidden md:inline">Color</span>
@@ -237,7 +380,10 @@ export default function EditModeOverlay({
         <div className="relative">
           <button
             type="button"
-            onClick={() => setVectorOpen((v) => !v)}
+            onClick={() => {
+              setVectorOpen((v) => !v);
+              setShapesOpen(false);
+            }}
             aria-pressed={vectorOpen}
             aria-expanded={vectorOpen}
             className="pf-tool"
