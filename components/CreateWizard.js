@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import ShapeThumb from "./ui/ShapeThumb";
 import Link from "next/link";
 import StatusMessage from "./ui/StatusMessage";
 import ImageDropZone, { useImageTake } from "./ui/ImageDropZone";
@@ -333,7 +334,7 @@ export default function CreateWizard() {
                         className="pf-option flex w-full items-center gap-4 rounded-2xl p-3 text-left"
                       >
                         <span className="flex h-14 w-16 shrink-0 items-center justify-center rounded-xl bg-panel p-1.5">
-                          <img src={shape.svgUrl} alt="" className="max-h-full max-w-full object-contain" />
+                          <ShapeThumb src={shape.svgUrl} className="h-full w-full" />
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block font-bold text-ink">{shape.name.replace(" (real die-cut)", "")}</span>

@@ -5,9 +5,9 @@ import {
   checkImageFile,
   fileFromDataTransfer,
   readClipboardImage,
-  readFileAsDataUrl,
   registerImageZone,
 } from "../../lib/imageInput";
+import { readImageAsDataUrl } from "../../lib/uploads";
 
 /**
  * One way in for an image slot: file picker, drag and drop, Ctrl+V and a Paste button
@@ -26,7 +26,7 @@ export function useImageTake({ rules, onImage, onError }) {
       return;
     }
     try {
-      const url = await readFileAsDataUrl(file);
+      const url = await readImageAsDataUrl(file);
       fail?.(null);
       ok?.(url, file.name || "pasted-image.png", file);
     } catch {

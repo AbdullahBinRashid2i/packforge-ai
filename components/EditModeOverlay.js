@@ -66,6 +66,9 @@ export default function EditModeOverlay({
   boxType,
   errorMsg,
   onDismissError,
+  isSmallScreen = false,
+  panelOpen = false,
+  onTogglePanel,
 }) {
   const [shapesOpen, setShapesOpen] = useState(false);
   const [boxLight, setBoxLight] = useState({ mode: "off", strength: 0.5, tone: "warm" });
@@ -94,12 +97,12 @@ export default function EditModeOverlay({
         </button>
         <Link
           href="/"
-          className="text-sm font-bold text-primary tracking-tight whitespace-nowrap"
+          className="hidden sm:inline text-sm font-bold text-primary tracking-tight whitespace-nowrap"
           style={{ fontFamily: "var(--font-poppins)" }}
         >
           PackForge
         </Link>
-        <span aria-hidden="true" className="text-ink/25">/</span>
+        <span aria-hidden="true" className="hidden sm:inline text-ink/25">/</span>
         <input
           type="text"
           value={projectName}
@@ -119,8 +122,8 @@ export default function EditModeOverlay({
       </div>
 
       {/* Top right: mode switch + Preview / Export / Save / account */}
-      <div className="pf-float pf-pop-in pf-delay-1 absolute top-3 right-3 z-30 flex items-center gap-1.5 p-1.5">
-        <div className="hidden sm:flex items-center bg-panel rounded-[10px] p-0.5">
+      <div className="pf-float pf-pop-in pf-delay-1 absolute top-[60px] md:top-3 right-3 z-30 flex items-center gap-1 sm:gap-1.5 p-1.5 max-w-[calc(100vw-24px)] overflow-x-auto">
+        <div className="hidden md:flex items-center bg-panel rounded-[10px] p-0.5">
           <button type="button" onClick={onAiMode} className="px-2.5 py-1 rounded-[8px] text-xs font-semibold text-ink/70 hover:text-primary cursor-pointer">
             AI Designer
           </button>
@@ -128,18 +131,23 @@ export default function EditModeOverlay({
             Edit Mode
           </span>
         </div>
-        <button type="button" onClick={onPreview} className="pf-press px-3 py-1.5 rounded-[10px] text-xs font-semibold text-primary bg-panel hover:bg-primary/10 cursor-pointer">
+        {isSmallScreen && (
+          <button type="button" onClick={onTogglePanel} aria-pressed={panelOpen} className={`pf-press shrink-0 px-2 sm:px-3 py-1.5 rounded-[10px] text-xs font-semibold cursor-pointer ${panelOpen ? "bg-primary/10 text-primary" : "text-primary bg-white border border-primary/15"}`}>
+            Layers
+          </button>
+        )}
+        <button type="button" onClick={onPreview} className="pf-press shrink-0 px-2 sm:px-3 py-1.5 rounded-[10px] text-xs font-semibold text-primary bg-panel hover:bg-primary/10 cursor-pointer">
           Preview
         </button>
         {onPoster && (
-          <button type="button" onClick={onPoster} className="pf-press px-3 py-1.5 rounded-[10px] text-xs font-semibold text-primary bg-panel hover:bg-primary/10 cursor-pointer">
+          <button type="button" onClick={onPoster} className="pf-press shrink-0 px-2 sm:px-3 py-1.5 rounded-[10px] text-xs font-semibold text-primary bg-panel hover:bg-primary/10 cursor-pointer">
             Poster
           </button>
         )}
-        <button type="button" onClick={onExport} className="pf-press px-3 py-1.5 rounded-[10px] text-xs font-semibold text-white bg-accent hover:opacity-90 cursor-pointer">
+        <button type="button" onClick={onExport} className="pf-press shrink-0 px-2 sm:px-3 py-1.5 rounded-[10px] text-xs font-semibold text-white bg-accent hover:opacity-90 cursor-pointer">
           Export
         </button>
-        <button type="button" onClick={onSave} disabled={saving} className="pf-press px-3 py-1.5 rounded-[10px] text-xs font-semibold text-white bg-primary hover:opacity-90 disabled:opacity-60 cursor-pointer">
+        <button type="button" onClick={onSave} disabled={saving} className="pf-press shrink-0 px-2 sm:px-3 py-1.5 rounded-[10px] text-xs font-semibold text-white bg-primary hover:opacity-90 disabled:opacity-60 cursor-pointer">
           {saving ? "Saving…" : "Save"}
         </button>
         {user ? (
@@ -152,7 +160,7 @@ export default function EditModeOverlay({
             </button>
           </>
         ) : (
-          <Link href="/login" className="px-2.5 py-1.5 rounded-[10px] text-xs font-semibold text-primary hover:bg-primary/10">
+          <Link href="/login" className="shrink-0 whitespace-nowrap px-1.5 sm:px-2.5 py-1.5 rounded-[10px] text-xs font-semibold text-primary hover:bg-primary/10">
             Log in
           </Link>
         )}
@@ -162,7 +170,7 @@ export default function EditModeOverlay({
       {errorMsg && (
         <div
           role="alert"
-          className="pf-pop-in absolute top-[68px] left-1/2 -translate-x-1/2 z-40 flex items-start gap-3 rounded-[12px] border border-error/30 bg-white px-4 py-2.5 text-sm text-error shadow-lg max-w-[min(560px,calc(100vw-24px))]"
+          className="pf-pop-in absolute top-[112px] md:top-[68px] left-1/2 -translate-x-1/2 z-40 flex items-start gap-3 rounded-[12px] border border-error/30 bg-white px-4 py-2.5 text-sm text-error shadow-lg w-max max-w-[min(560px,calc(100vw-24px))]"
         >
           <span>{errorMsg}</span>
           <button type="button" onClick={onDismissError} className="shrink-0 font-semibold underline cursor-pointer" aria-label="Dismiss error">
@@ -173,7 +181,7 @@ export default function EditModeOverlay({
 
       {/* Left: live 3D box with the design on it */}
       {show3D && (
-        <div className="pf-float pf-pop-in pf-delay-2 absolute top-[68px] left-3 z-20 w-[296px] p-3">
+        <div className="pf-float pf-pop-in pf-delay-2 absolute top-[112px] md:top-[68px] left-3 z-20 w-[296px] max-w-[calc(100vw-24px)] p-3">
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs font-semibold text-primary flex items-center gap-1.5">
               <Icon name="cube" size={14} /> 3D box
@@ -220,7 +228,7 @@ export default function EditModeOverlay({
       )}
 
       {/* Bottom left: zoom + flat size + line legend */}
-      <div className="pf-float pf-pop-in pf-delay-2 absolute bottom-3 left-3 z-20 flex items-center gap-1 p-1">
+      <div className="pf-float pf-pop-in pf-delay-2 absolute bottom-[68px] md:bottom-3 left-3 z-20 flex items-center gap-1 p-1">
         <button type="button" onClick={onZoomOut} className="pf-tool" aria-label="Zoom out" title="Zoom out (Ctrl + -)">
           <Icon name="minus" size={15} />
         </button>
@@ -239,8 +247,8 @@ export default function EditModeOverlay({
       <div
         role="toolbar"
         aria-label="Edit tools"
-        className="pf-float pf-pop-in pf-delay-1 absolute bottom-3 -translate-x-1/2 z-30 flex items-center gap-0.5 p-1.5"
-        style={{ left: "calc(50% - 27px)" }}
+        className="pf-float pf-pop-in pf-delay-1 absolute bottom-3 -translate-x-1/2 z-30 flex items-center gap-0.5 p-1.5 max-w-[calc(100vw-16px)] overflow-x-auto"
+        style={{ left: isSmallScreen ? "50%" : "calc(50% - 27px)" }}
       >
         <button type="button" onClick={() => setToolMode("select")} aria-pressed={toolMode === "select"} className="pf-tool" title="Select & move (V)" aria-label="Select tool">
           <Icon name="select" size={16} />

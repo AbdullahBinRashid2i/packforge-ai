@@ -18,7 +18,7 @@ export default function ProjectsPage() {
 
   async function loadProjects() {
     const supabase = getSupabaseBrowserClient();
-    if (!supabase) { setMessage("Supabase settings are missing in .env.local."); setLoading(false); return; }
+    if (!supabase) { setMessage("Saving projects is not set up yet. Add the Supabase URL and key to the environment settings."); setLoading(false); return; }
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) { router.replace("/login"); return; }
     const { data, error } = await supabase.from("projects").select("id,name,thumbnail,created_at,updated_at").order("updated_at", { ascending: false });

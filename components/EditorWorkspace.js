@@ -4,6 +4,7 @@ import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import LayersPanel from "./LayersPanel";
+import ShapeThumb from "./ui/ShapeThumb";
 import PreviewModal from "./PreviewModal";
 import ExportModal from "./ExportModal";
 import ChooseFrontModal from "./ChooseFrontModal";
@@ -23,6 +24,7 @@ import {
 import { renderFrontOnly } from "../lib/layouts/front";
 import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
 import { BOX_SHAPES, SHAPE_GROUPS, getBoxShapeById, getShapesInGroup } from "../lib/boxShapes";
+import { checkGenerationLimit, recordGeneration } from "../lib/generationLimit";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -35,7 +37,6 @@ const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
 });
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
-const ALLOWED_TYPES = ["image/png", "image/jpeg", "image/svg+xml"];
 const AI_STYLES = ["Modern", "Festive", "Minimal", "Kids", "Premium"];
 
 export default function EditorWorkspace() {
@@ -96,6 +97,9 @@ export default function EditorWorkspace() {
   const [sizeDims, setSizeDims] = useState(BOX_SHAPES[0].defaultSize);
   // Edit Mode: live 3D box with the design on it
   const [show3D, setShow3D] = useState(true);
+  // Phones and small tablets: Edit Mode panels become a bottom sheet
+  const [isSmallScreen, setIsSmallScreen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [boxFaces, setBoxFaces] = useState(null);
   const [vectorOpen, setVectorOpen] = useState(false);
   const [dieCutLoading, setDieCutLoading] = useState(false);
@@ -369,10 +373,29 @@ export default function EditorWorkspace() {
     return () => clearTimeout(t);
   }, [isEdit, show3D, historyState, layers, bgColor, selectedShape, showTexture]);
 
+  // Track small screens. On a phone the 3D card starts closed so the canvas is visible.
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return undefined;
+    const query = window.matchMedia("(max-width: 767px)");
+    const update = () => setIsSmallScreen(query.matches);
+    update();
+    if (query.matches) setShow3D(false);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  // Open the properties sheet on phones when something is selected
+  useEffect(() => {
+    if (isSmallScreen && selectedItem) setPanelOpen(true);
+  }, [isSmallScreen, selectedItem]);
+
   // Space the floating cards take, so "Fit" centres the box in the free area
   const editInsets = useMemo(
-    () => ({ top: 64, right: 306, bottom: 76, left: show3D ? 312 : 0 }),
-    [show3D]
+    () =>
+      isSmallScreen
+        ? { top: 108, right: 0, bottom: 76, left: 0 }
+        : { top: 64, right: 306, bottom: 76, left: show3D ? 312 : 0 },
+    [show3D, isSmallScreen]
   );
 
   // Logo on the box (Edit Mode "Logo" tool, or paste / drop onto the canvas).
@@ -511,6 +534,12 @@ export default function EditorWorkspace() {
         return;
       }
 
+      const limitMessage = checkGenerationLimit();
+      if (limitMessage) {
+        setErrorMsg(limitMessage);
+        return;
+      }
+
       setErrorMsg(null);
       setAiLoading(true);
 
@@ -541,6 +570,7 @@ export default function EditorWorkspace() {
           );
           return;
         }
+        recordGeneration();
 
         const userAssetsObj = {
           logoDataUrl: logoUrl,
@@ -708,6 +738,11 @@ export default function EditorWorkspace() {
       setErrorMsg("Describe the vector element you want (e.g. gold ribbon seal).");
       return;
     }
+    const limitMessage = checkGenerationLimit();
+    if (limitMessage) {
+      setErrorMsg(limitMessage);
+      return;
+    }
     setErrorMsg(null);
     setVectorLoading(true);
     try {
@@ -726,6 +761,7 @@ export default function EditorWorkspace() {
         setErrorMsg(data?.error || "Could not create that vector element.");
         return;
       }
+      recordGeneration();
       await canvasRef.current?.addVectorSvg(data.svgText, `Vector: ${clean}`);
       setVectorPrompt("");
       setStatusMsg(`Added vector element (${data.provider})`);
@@ -1028,11 +1064,7 @@ export default function EditorWorkspace() {
                     className="pf-option w-full text-left p-2.5 rounded-2xl flex items-center gap-3"
                   >
                     <div className="w-14 h-12 rounded-xl bg-panel flex items-center justify-center p-1 shrink-0">
-                      <img
-                        src={shape.svgUrl}
-                        alt={shape.name}
-                        className="max-w-full max-h-full object-contain"
-                      />
+                      <ShapeThumb src={shape.svgUrl} className="w-full h-full" />
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-primary truncate">
@@ -1593,8 +1625,23 @@ export default function EditorWorkspace() {
         </section>
 
         {/* RIGHT: Properties + Layers as a floating card (Edit Mode) */}
-        {isEdit && (
-          <div className="absolute top-[68px] right-3 bottom-3 w-[290px] z-20">
+        {isEdit && (!isSmallScreen || panelOpen) && (
+          <div
+            className={
+              isSmallScreen
+                ? "absolute left-2 right-2 bottom-[68px] h-[45vh] z-30"
+                : "absolute top-[68px] right-3 bottom-3 w-[290px] z-20"
+            }
+          >
+          {isSmallScreen && (
+            <button
+              type="button"
+              onClick={() => setPanelOpen(false)}
+              className="absolute -top-3 right-3 z-10 rounded-full border border-primary/15 bg-white px-3 py-1 text-xs font-semibold text-primary shadow-sm"
+            >
+              Close panel
+            </button>
+          )}
           <LayersPanel
             floating
             layers={layers}
@@ -1687,6 +1734,9 @@ export default function EditorWorkspace() {
           flatDimensions={flatDimensions}
           show3D={show3D}
           setShow3D={setShow3D}
+          isSmallScreen={isSmallScreen}
+          panelOpen={panelOpen}
+          onTogglePanel={() => setPanelOpen((open) => !open)}
           boxFaces={boxFaces}
           shape={selectedShape}
           boxType={selectedShape?.boxType || baseShape?.boxType}
