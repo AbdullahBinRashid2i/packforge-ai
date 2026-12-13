@@ -1,0 +1,13 @@
+Sample product photos: all from Unsplash, under the Unsplash License
+(https://unsplash.com/license): free for commercial and non-commercial use,
+no permission or attribution required. None are Unsplash+ photos.
+Downloaded 2026-12-13 at 1400 px wide (dates.jpg cropped closer to the subject).
+
+coffee.jpg    | https://unsplash.com/photos/a-box-of-coffee-beans--S4ArgaiyvQ | engin akyurt (@enginakyurt) | Unsplash License
+chocolate.jpg | https://unsplash.com/photos/brown-and-white-checked-board-game-4YR3nRL_uIo | Mockup Graphics (@mockupgraphics) | Unsplash License
+cookies.jpg   | https://unsplash.com/photos/two-chocolate-chip-cookies-on-a-white-plate-Tk3oXazXd10 | Snappr (@snappr) | Unsplash License
+dates.jpg     | https://unsplash.com/photos/a-glass-bowl-filled-with-raisins-on-top-of-a-white-table-RiBHMTVsdAg | Dwi Agus Prasetiyo (@agusprasetyow) | Unsplash License
+spice.jpg     | https://unsplash.com/photos/round-brown-powder-on-white-surface-4kwng1w5Lwg | Mockup Graphics (@mockupgraphics) | Unsplash License
+orange.jpg    | https://unsplash.com/photos/orange-fruit-on-white-surface-ZBXPPacUsVs | Mockup Graphics (@mockupgraphics) | Unsplash License
+nuts.jpg      | https://unsplash.com/photos/a-pile-of-almonds-and-pistachios-on-a-white-background-6mOTCqcfUJw | Tamanna Rumee (@tamanna_rumee) | Unsplash License
+chips.jpg     | https://unsplash.com/photos/a-white-bowl-filled-with-chips-on-top-of-a-white-table-Z2C-yghfQMc | Gary Tamin (@gtamin) | Unsplash License
