@@ -26,6 +26,8 @@ import {
 import { renderFrontOnly } from "../lib/layouts/front";
 import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
 import { BOX_SHAPES, SHAPE_GROUPS, getBoxShapeById, getShapesInGroup } from "../lib/boxShapes";
+import NutritionLabelForm from "./NutritionLabelForm";
+import { defaultNutrition } from "../lib/nutritionLabel";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -92,6 +94,9 @@ export default function EditorWorkspace() {
   const userLogoInputRef = useRef(null);
   const userProductInputRef = useRef(null);
   const pendingSetupRef = useRef(null);
+  // Nutrition label values (null = none). From /create it waits until the design is built.
+  const [nutrition, setNutrition] = useState(null);
+  const pendingNutritionRef = useRef(null);
 
   // Custom box size (die-cut by size) state
   // Custom size (mm) for the picked die-cut. baseShape = the preset it is based on.
@@ -160,6 +165,7 @@ export default function EditorWorkspace() {
       canvasRef.current.loadProjectJSON(project.canvas_json.projectJson).then((ok) => {
         if (ok) {
           setHasGeneratedDesign(true);
+          setNutrition(canvasRef.current?.getNutritionLabel() || null);
           setStatusMsg(`Loaded saved project: ${project.name}`);
         }
         markCleanSoon();
@@ -177,6 +183,7 @@ export default function EditorWorkspace() {
     }
     canvasRef.current.loadCanvasJSON(snapshot).then(() => {
       setHasGeneratedDesign(true);
+      setNutrition(canvasRef.current?.getNutritionLabel() || null);
       setStatusMsg(`Loaded saved project: ${project.name}`);
       markCleanSoon();
     });
@@ -650,6 +657,10 @@ export default function EditorWorkspace() {
     setAiDesignPack(chosenPack);
     await canvasRef.current?.applyFullAIDesign(chosenPack, pendingUserAssets);
     setHasGeneratedDesign(true);
+    if (pendingNutritionRef.current) {
+      await canvasRef.current?.setNutritionLabel(pendingNutritionRef.current);
+      pendingNutritionRef.current = null;
+    }
     if (chosenPack.plan?.productName) {
       setProjectName(chosenPack.plan.productName);
     }
@@ -679,6 +690,10 @@ export default function EditorWorkspace() {
       if (setup.logoDataUrl) setUserLogoUrl(setup.logoDataUrl);
       if (setup.productDataUrl) setUserProductUrl(setup.productDataUrl);
       if (setup.lighting) setUserLighting(setup.lighting);
+      if (setup.nutrition) {
+        setNutrition(setup.nutrition);
+        pendingNutritionRef.current = setup.nutrition;
+      }
       // Built-in shapes are looked up by id, so /create and /editor always
       // load the exact same die-cut file. Custom sizes keep their own SVG.
       const builtIn = getBoxShapeById(setup.selectedShape?.id);
@@ -1012,10 +1027,11 @@ export default function EditorWorkspace() {
         {workspaceMode === "ai" && (
         <aside className="order-2 lg:order-1 pf-card p-4 flex flex-col gap-5 lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto">
           {/* Two tabs so the panel is short: AI design, or box shape + size */}
-          <div role="tablist" aria-label="Side panel" className="grid grid-cols-2 gap-1 rounded-full bg-panel p-1">
+          <div role="tablist" aria-label="Side panel" className="grid grid-cols-3 gap-1 rounded-full bg-panel p-1">
             {[
               ["ai", "AI design"],
               ["box", "Box & size"],
+              ["nutrition", "Nutrition"],
             ].map(([id, label]) => (
               <button
                 key={id}
@@ -1031,6 +1047,59 @@ export default function EditorWorkspace() {
               </button>
             ))}
           </div>
+
+          {sideTab === "nutrition" && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-base font-semibold text-primary">Nutrition label</h2>
+                <p className="mt-1 text-sm text-ink/60">
+                  For a real pack: add the nutrition facts and design how the label looks. It goes on the box as its own layer.
+                </p>
+              </div>
+              {!nutrition ? (
+                <button
+                  type="button"
+                  onClick={() => setNutrition(defaultNutrition())}
+                  className="pf-cta w-full rounded-full px-5 py-3 text-sm font-bold cursor-pointer"
+                >
+                  Make a nutrition label
+                </button>
+              ) : (
+                <>
+                  <NutritionLabelForm compact value={nutrition} onChange={setNutrition} />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        setErrorMsg(null);
+                        pendingNutritionRef.current = null;
+                        if (await canvasRef.current?.setNutritionLabel(nutrition)) {
+                          setDirty(true);
+                          setStatusMsg("Nutrition label placed on the box");
+                        }
+                      }}
+                      className="pf-cta flex-1 rounded-full px-4 py-2.5 text-sm font-bold cursor-pointer"
+                    >
+                      Put on box
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        canvasRef.current?.removeNutritionLabel();
+                        pendingNutritionRef.current = null;
+                        setNutrition(null);
+                        setDirty(true);
+                        setStatusMsg("Nutrition label removed");
+                      }}
+                      className="rounded-full px-4 py-2.5 text-sm font-semibold text-ink/70 hover:bg-panel cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
 
           {sideTab === "box" && (<>
           {/* Box shapes */}
@@ -1716,6 +1785,10 @@ export default function EditorWorkspace() {
           }}
           onAddLogo={() => fileInputRef.current?.click()}
           onAddProduct={() => setPhotoStudioOpen(true)}
+          onNutrition={() => {
+            setWorkspaceMode("ai");
+            setSideTab("nutrition");
+          }}
           onBoxLighting={(spec) => {
             canvasRef.current?.setBoxLighting(spec);
             setDirty(true);
