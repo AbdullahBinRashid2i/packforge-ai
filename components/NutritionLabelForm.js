@@ -123,13 +123,18 @@ export default function NutritionLabelForm({ value, onChange, showPlace = true, 
         {showPlace && (
           <fieldset>
             <legend className="text-sm font-bold">Position on box</legend>
-            <div className="mt-2 grid grid-cols-2 gap-3">
-              <label className="text-xs font-semibold text-ink/70">
-                Panel
-                <select className={`${inputCls} mt-1`} value={value.place.panel} onChange={(e) => setPlace({ panel: e.target.value })}>
-                  {NUTRITION_PANELS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-                </select>
-              </label>
+            <p className="mt-1 text-xs text-ink/55">
+              Auto finds the panel, size and spot with the most free space, and moves again if you make a new design.
+            </p>
+            <label className="mt-2 block text-xs font-semibold text-ink/70">
+              Panel
+              <select className={`${inputCls} mt-1`} value={value.place.panel} onChange={(e) => setPlace({ panel: e.target.value })}>
+                {NUTRITION_PANELS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+              </select>
+            </label>
+            {value.place.panel !== "auto" && (
+              <>
+            <div className="mt-2 grid grid-cols-1 gap-3">
               <label className="text-xs font-semibold text-ink/70">
                 Size {Math.round(value.place.size * 100)}% of panel
                 <input type="range" min="0.3" max="0.95" step="0.05" className="mt-3 w-full" value={value.place.size} onChange={(e) => setPlace({ size: Number(e.target.value) })} />
@@ -142,6 +147,8 @@ export default function NutritionLabelForm({ value, onChange, showPlace = true, 
                 </button>
               ))}
             </div>
+              </>
+            )}
             <p className="mt-1.5 text-xs text-ink/55">You can also drag the label on the box.</p>
           </fieldset>
         )}

@@ -1808,6 +1808,149 @@ const EditorCanvas = forwardRef(function EditorCanvas(
   }, [fullscreen, viewInsets]);
 
   // 4. Expose simple editor actions to the parent workspace
+  // Nutrition label: draw it and place it. place.panel "auto" = the app picks the panel,
+  // size and spot with the least overlap on the other design layers; anything else is manual.
+  const putNutritionLabel = async (data) => {
+    const canvas = fabricRef.current;
+    if (!canvas || !data) return false;
+    try {
+      const fontLabel = data.style?.font || "Arial";
+      const family = resolveFontFamily(fontLabel);
+      await loadCanvasFonts({ body: fontLabel }).catch(() => {});
+      const ctx2d = document.createElement("canvas").getContext("2d");
+      const measure = (text, size, bold) => {
+        ctx2d.font = `${bold ? "bold " : ""}${size}px ${family}`;
+        return ctx2d.measureText(text).width;
+      };
+      const { svg } = buildNutritionSvg(data, { fontFamily: family, measure });
+      const result = await fabric.loadSVGFromString(svg);
+      const objects = (result.objects || []).filter(Boolean);
+      if (!objects.length) throw new Error("empty label");
+      const group = fabric.util.groupSVGElements(objects, result.options);
+      const gw = group.width || 1;
+      const gh = group.height || 1;
+
+      const old = canvas.getObjects().find((obj) => obj.isNutritionLabel);
+      const auto = (data.place?.panel || "auto") === "auto";
+      const manualSame =
+        !auto && old && JSON.stringify(old.nutritionData?.place) === JSON.stringify(data.place);
+
+      const meta = dieCutMetaRef.current;
+      const panels = meta?.panels || {};
+      const mapPanel = (p) => {
+        if (!p || !meta) return null;
+        const u = meta.unitScale || 1;
+        const vx = panels.viewBox?.minX || 0;
+        const vy = panels.viewBox?.minY || 0;
+        return {
+          cx: CANVAS_WIDTH / 2 + ((p.x + p.width / 2 - vx) * u - meta.svgCenterX) * meta.scale,
+          cy: CANVAS_HEIGHT / 2 + ((p.y + p.height / 2 - vy) * u - meta.svgCenterY) * meta.scale,
+          w: p.width * u * meta.scale,
+          h: p.height * u * meta.scale,
+        };
+      };
+
+      let at;
+      let scale;
+      if (manualSame) {
+        at = old.getCenterPoint();
+        scale = old.getScaledWidth() / gw;
+      } else if (auto) {
+        // What the label should avoid: visible content layers, not backgrounds, patterns or the auto table
+        const content = canvas
+          .getObjects()
+          .filter(
+            (o) =>
+              o !== old &&
+              o.visible !== false &&
+              !AUTO_TABLE_LAYER.test(o.layerName || "") &&
+              !["isDieCut", "isBoxBg", "isArtworkBg", "isPatternLayer", "isTextureLayer", "isEffectLayer", "isGuide", "isSceneLight", "isBackgroundBand", "isAiLayer"].some((f) => o[f]) &&
+              !/Info Card/.test(o.layerName || "")
+          )
+          .map((o) => o.getBoundingRect());
+        const overlap = (a, b) =>
+          Math.max(0, Math.min(a.l + a.w, b.left + b.width) - Math.max(a.l, b.left)) *
+          Math.max(0, Math.min(a.t + a.h, b.top + b.height) - Math.max(a.t, b.top));
+        let best = null;
+        for (const [name, bias] of [["back", 0], ["leftSide", 0.12], ["rightSide", 0.12], ["front", 0.6]]) {
+          const box = mapPanel(panels[name]);
+          if (!box || box.w < 40 || box.h < 60) continue;
+          // As big as fits (up to 85% wide, 90% tall), then also a smaller try for a free spot
+          const fit = Math.min((box.w * 0.85) / gw, (box.h * 0.9) / gh);
+          for (const k of [1, 0.8, 0.65]) {
+            const sc = fit * k;
+            const w = gw * sc;
+            const h = gh * sc;
+            const slotsX = box.w - w > 8 ? [-1, 0, 1] : [0];
+            const slotsY = box.h - h > 8 ? [-1, -0.5, 0, 0.5, 1] : [0];
+            for (const fx of slotsX) {
+              for (const fy of slotsY) {
+                const cx = box.cx + fx * ((box.w - w) / 2) * 0.92;
+                const cy = box.cy + fy * ((box.h - h) / 2) * 0.92;
+                const rect = { l: cx - w / 2, t: cy - h / 2, w, h };
+                const hit = content.reduce((sum, c) => sum + overlap(rect, c), 0) / (w * h);
+                // overlap hurts most; then smaller size and side panels
+                const score = hit * 10 + bias + (1 - k) * 0.5 + (fx !== 0 || fy !== 0 ? 0.01 : 0);
+                if (!best || score < best.score) best = { score, cx, cy, sc };
+              }
+            }
+          }
+        }
+        if (best) {
+          at = { x: best.cx, y: best.cy };
+          scale = best.sc;
+        } else {
+          at = { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 };
+          scale = (CANVAS_WIDTH * 0.3) / gw;
+        }
+      } else {
+        const box = mapPanel(panels[data.place?.panel] || panels.back || panels.front) || {
+          cx: CANVAS_WIDTH / 2, cy: CANVAS_HEIGHT / 2, w: CANVAS_WIDTH * 0.3, h: CANVAS_HEIGHT * 0.5,
+        };
+        const size = Math.min(0.95, Math.max(0.2, Number(data.place?.size) || 0.6));
+        scale = Math.min((box.w * size) / gw, (box.h * 0.92) / gh);
+        const room = Math.max(0, (box.h - gh * scale) / 2 - box.h * 0.04);
+        const spot = data.place?.spot;
+        at = { x: box.cx, y: box.cy + (spot === "top" ? -room : spot === "bottom" ? room : 0) };
+      }
+
+      group.scale(scale);
+      group.set({
+        id: old?.id || makeId(),
+        layerName: "Nutrition label",
+        isNutritionLabel: true,
+        nutritionData: data,
+        left: at.x,
+        top: at.y,
+        originX: "center",
+        originY: "center",
+        angle: manualSame ? old.angle : 0,
+        clipPath: await createDieCutClipPath(),
+        locked: false,
+      });
+      if (old) {
+        const index = canvas.getObjects().indexOf(old);
+        canvas.remove(old);
+        canvas.insertAt(index, group);
+      } else {
+        canvas.add(group);
+      }
+      group.setCoords();
+      makeRoomForLabel(canvas, group);
+      keepDieCutOnTop(canvas);
+      canvas.setActiveObject(group);
+      canvas.renderAll();
+      syncLayers(canvas);
+      syncSelection(canvas);
+      saveHistory(canvas);
+      return true;
+    } catch (err) {
+      console.error("[EditorCanvas] nutrition label:", err);
+      onError?.("Could not place the nutrition label on the box.");
+      return false;
+    }
+  };
+
   useImperativeHandle(ref, () => ({
     async addText() {
       const canvas = fabricRef.current;
@@ -2163,6 +2306,10 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         if (label) {
           canvas.bringObjectToFront(label);
           makeRoomForLabel(canvas, label);
+          // Auto-placed labels find a new free spot on the new design
+          if ((label.nutritionData?.place?.panel || "auto") === "auto") {
+            await putNutritionLabel(label.nutritionData);
+          }
         }
 
         keepDieCutOnTop(canvas);
@@ -2636,94 +2783,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     },
 
     // Nutrition label: add it, or redraw it with new values / look.
-    // Same panel + spot + size as last time keeps the place the user dragged it to.
-    async setNutritionLabel(data) {
-      const canvas = fabricRef.current;
-      if (!canvas || !data) return false;
-      try {
-        const fontLabel = data.style?.font || "Arial";
-        const family = resolveFontFamily(fontLabel);
-        await loadCanvasFonts({ body: fontLabel }).catch(() => {});
-        const ctx2d = document.createElement("canvas").getContext("2d");
-        const measure = (text, size, bold) => {
-          ctx2d.font = `${bold ? "bold " : ""}${size}px ${family}`;
-          return ctx2d.measureText(text).width;
-        };
-        const { svg } = buildNutritionSvg(data, { fontFamily: family, measure });
-        const result = await fabric.loadSVGFromString(svg);
-        const objects = (result.objects || []).filter(Boolean);
-        if (!objects.length) throw new Error("empty label");
-        const group = fabric.util.groupSVGElements(objects, result.options);
-
-        const old = canvas.getObjects().find((obj) => obj.isNutritionLabel);
-        const samePlace =
-          old && JSON.stringify(old.nutritionData?.place) === JSON.stringify(data.place);
-        let at;
-        let scale;
-        if (samePlace) {
-          at = old.getCenterPoint();
-          scale = old.getScaledWidth() / (group.width || 1);
-        } else {
-          const meta = dieCutMetaRef.current;
-          const panels = meta?.panels || {};
-          const p = panels[data.place?.panel] || panels.back || panels.front;
-          let box = { cx: CANVAS_WIDTH / 2, cy: CANVAS_HEIGHT / 2, w: CANVAS_WIDTH * 0.3, h: CANVAS_HEIGHT * 0.5 };
-          if (p && meta) {
-            const u = meta.unitScale || 1;
-            const vx = panels.viewBox?.minX || 0;
-            const vy = panels.viewBox?.minY || 0;
-            box = {
-              cx: CANVAS_WIDTH / 2 + ((p.x + p.width / 2 - vx) * u - meta.svgCenterX) * meta.scale,
-              cy: CANVAS_HEIGHT / 2 + ((p.y + p.height / 2 - vy) * u - meta.svgCenterY) * meta.scale,
-              w: p.width * u * meta.scale,
-              h: p.height * u * meta.scale,
-            };
-          }
-          const size = Math.min(0.95, Math.max(0.2, Number(data.place?.size) || 0.6));
-          // Fit the width share asked for, but never taller than 92% of the panel
-          scale = Math.min((box.w * size) / group.width, (box.h * 0.92) / group.height);
-          const h = group.height * scale;
-          const room = Math.max(0, (box.h - h) / 2 - box.h * 0.04);
-          const spot = data.place?.spot;
-          at = { x: box.cx, y: box.cy + (spot === "top" ? -room : spot === "bottom" ? room : 0) };
-        }
-
-        group.scale(scale);
-        group.set({
-          id: old?.id || makeId(),
-          layerName: "Nutrition label",
-          isNutritionLabel: true,
-          nutritionData: data,
-          left: at.x,
-          top: at.y,
-          originX: "center",
-          originY: "center",
-          angle: samePlace ? old.angle : 0,
-          clipPath: await createDieCutClipPath(),
-          locked: false,
-        });
-        if (old) {
-          const index = canvas.getObjects().indexOf(old);
-          canvas.remove(old);
-          canvas.insertAt(index, group);
-        } else {
-          canvas.add(group);
-        }
-        group.setCoords();
-        makeRoomForLabel(canvas, group);
-        keepDieCutOnTop(canvas);
-        canvas.setActiveObject(group);
-        canvas.renderAll();
-        syncLayers(canvas);
-        syncSelection(canvas);
-        saveHistory(canvas);
-        return true;
-      } catch (err) {
-        console.error("[EditorCanvas] nutrition label:", err);
-        onError?.("Could not place the nutrition label on the box.");
-        return false;
-      }
-    },
+    setNutritionLabel: (data) => putNutritionLabel(data),
 
     removeNutritionLabel() {
       const canvas = fabricRef.current;
