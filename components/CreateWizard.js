@@ -276,13 +276,13 @@ export default function CreateWizard() {
                   aria-current={active ? "step" : undefined}
                   className={`group w-full h-full flex items-center gap-3 rounded-2xl border px-3 py-3 text-left transition cursor-pointer sm:px-4 ${
                     active
-                      ? "border-primary bg-white shadow-[0_0_0_4px_rgba(75,50,195,0.10)]"
+                      ? "border-primary bg-white shadow-[0_0_0_4px_rgba(164,71,31,0.10)]"
                       : "border-primary/10 bg-white/60 hover:bg-white"
                   }`}
                 >
                   <span
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-bold transition ${
-                      done ? "bg-success text-white" : active ? "bg-gradient-to-br from-primary to-accent text-white" : "bg-panel text-ink/50"
+                      done ? "bg-success text-white" : active ? "bg-primary text-white" : "bg-panel text-ink/50"
                     }`}
                   >
                     {done ? (
@@ -596,15 +596,21 @@ export default function CreateWizard() {
                         role="radio"
                         aria-checked={style === s.id}
                         onClick={() => setStyle(s.id)}
-                        className="pf-option rounded-2xl px-4 py-2.5 text-left"
+                        title={s.hint}
+                        className="pf-option rounded-full px-4 py-2 text-sm font-semibold"
                       >
-                        <span className="block text-sm font-bold">{s.id}</span>
-                        <span className="block text-xs text-ink/55">{s.hint}</span>
+                        {s.id}
                       </button>
                     ))}
                   </div>
                 </div>
 
+                <details className="group rounded-2xl border border-primary/10">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3">
+                    <span className="text-sm font-bold">More options <span className="font-normal text-ink/55">· colour {colorLabel.toLowerCase()}, Magic Prompt {useMagicPrompt ? "on" : "off"}</span></span>
+                    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 transition group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                  </summary>
+                  <div className="space-y-5 border-t border-primary/10 p-4">
                 <div>
                   <div className="flex items-baseline justify-between">
                     <p className="text-base font-bold">Main colour</p>
@@ -659,6 +665,8 @@ export default function CreateWizard() {
                     className="pf-switch"
                   />
                 </div>
+                  </div>
+                </details>
               </div>
             )}
 
