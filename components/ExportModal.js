@@ -40,9 +40,16 @@ const PRINT_MARGIN_MM = 10; // white border around the box on the PDF page
 // Find where the die-cut lines sit on the 800x600 canvas (in canvas pixels)
 function measureDieCut(dieCutSvg) {
   if (!dieCutSvg || typeof document === "undefined") return null;
+  // Read it as plain XML and drop anything that could run code before it is put in the page
+  const doc = new DOMParser().parseFromString(dieCutSvg, "image/svg+xml");
+  if (doc.documentElement.nodeName.toLowerCase() !== "svg") return null;
+  doc.querySelectorAll("script, foreignObject, style, image, use, a, animate, set").forEach((el) => el.remove());
+  [doc.documentElement, ...doc.documentElement.querySelectorAll("*")].forEach((el) => {
+    [...el.attributes].forEach((attr) => { if (/^on/i.test(attr.name)) el.removeAttribute(attr.name); });
+  });
   const holder = document.createElement("div");
   holder.style.cssText = "position:absolute;left:-10000px;top:0;width:800px;height:600px;";
-  holder.innerHTML = dieCutSvg;
+  holder.appendChild(document.importNode(doc.documentElement, true));
   document.body.appendChild(holder);
   try {
     const svgEl = holder.querySelector("svg");
