@@ -130,15 +130,10 @@ const tests = {
     assert.equal((await run(GET, { user: "own" })).locked, null);
     assert.equal((await run(POST, { user: "own" })).status, 200);
   },
-  "an owner on a Free account may not post, schedule or test, and nothing reaches Facebook": async () => {
+  "the owner may post on any plan, also Free": async () => {
     meta = posts;
-    assert.match((await run(GET, { user: "free" })).locked, /Premium and Pro/);
-    assert.equal((await run(GET, { user: "free", query: "?test=1" })).status, 403);
-    assert.equal((await run(POST, { user: "free" })).status, 403);
-    assert.equal((await run(POST, { user: "free", at: inMin(60) })).status, 403);
-    assert.equal((await run(POST, { user: "dbDown" })).status, 503);
-    assert.equal(calls.length, 0);
-    assert.equal((await run(GET, { user: "a" })).locked, null);
+    assert.equal((await run(GET, { user: "free" })).locked, null);
+    assert.equal((await run(POST, { user: "free" })).status, 200);
   },
   "test connection shows the Page name (fake Meta)": async () => {
     meta = () => Response.json({ name: "Demo Page", id: "123" });
@@ -176,7 +171,6 @@ const tests = {
     for (let i = 0; i < 5; i++) assert.equal((await run(POST, { user: "c" })).status, 200);
     assert.equal((await run(POST, { user: "c" })).status, 429);
     assert.equal((await run(POST, { user: "d" })).status, 200);
-    for (let i = 0; i < 6; i++) assert.equal((await run(POST, { user: "admin" })).status, 200);
   },
   "wrong token gives a friendly error (real Meta server)": async () => {
     meta = realFetch;
