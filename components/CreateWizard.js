@@ -7,6 +7,7 @@ import Link from "next/link";
 import StatusMessage from "./ui/StatusMessage";
 import ImageDropZone, { useImageTake } from "./ui/ImageDropZone";
 import VoiceButton from "./ui/VoiceButton";
+import SamplePicker from "./ui/SamplePicker";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { PALETTES } from "../lib/palettes";
 import { BOX_SHAPES, SHAPE_GROUPS, getShapesInGroup } from "../lib/boxShapes";
@@ -390,7 +391,7 @@ export default function CreateWizard() {
                 <div>
                   <h2 className="text-xl font-bold">Add your brand <span className="text-base font-medium text-ink/45">(optional)</span></h2>
                   <p className="mt-1 text-sm text-ink/60">
-                    Upload your logo and a product photo and the AI puts them on the box. Skip this and the AI makes everything.
+                    Upload your logo and a product photo, or pick a sample to test, and the AI puts them on the box. Skip this and the AI makes everything, including the product picture.
                   </p>
                 </div>
 
@@ -484,6 +485,16 @@ export default function CreateWizard() {
                           </button>
                         )}
                       </div>
+                    </div>
+
+                    <div className="mt-3">
+                      <SamplePicker
+                        kind={u.key}
+                        take={u.input.take}
+                        onError={setErrorMsg}
+                        onAiMakes={u.key === "product" ? u.clear : undefined}
+                        aiSelected={u.key === "product" && !u.url}
+                      />
                     </div>
 
                     {u.key === "product" && u.url && (
