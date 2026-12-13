@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Next.js build output
+.next/
+out/
+
+# Secret keys (never upload to GitHub)
+.env
+.env.*
+!.env.example
+.env.local
+.env*.local
+
+# Local deployment and debug files
+.vercel/
+*.log
+
+# Local die-cut cache
+.cache/
+
+# Local Claude Code skills (third-party, large)
+.claude/skills/
+
+# Downloaded env file and local working backups
+env.download
+backups/pre-*/

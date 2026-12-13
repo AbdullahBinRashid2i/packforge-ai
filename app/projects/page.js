@@ -11,6 +11,7 @@ import SiteHeader from "../../components/site/SiteHeader";
 export default function ProjectsPage() {
   const router = useRouter();
   const [projects, setProjects] = useState([]);
+  const [plan, setPlan] = useState(null);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [search, setSearch] = useState("");
@@ -21,6 +22,7 @@ export default function ProjectsPage() {
     if (!supabase) { setMessage("Saving projects is not set up yet. Add the Supabase URL and key to the environment settings."); setLoading(false); return; }
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) { router.replace("/login"); return; }
+    supabase.rpc("my_plan").then(({ data }) => setPlan(data));
     const { data, error } = await supabase.from("projects").select("id,name,thumbnail,created_at,updated_at").order("updated_at", { ascending: false });
     if (error) setMessage(error.message || "Could not load projects.");
     setProjects(data || []);
@@ -60,6 +62,14 @@ export default function ProjectsPage() {
           <div>
             <h1 className="text-3xl font-extrabold sm:text-4xl">My projects</h1>
             <p className="mt-2 text-ink/60">Your saved packaging designs.</p>
+            {plan && (
+              <p className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink/65">
+                {plan.name && <b className="text-ink" translate="no">{plan.name}</b>}
+                <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-bold text-primary">{plan.label} account</span>
+                <span>{plan.ai_per_day ? `${plan.ai_used} of ${plan.ai_per_day} AI designs used today` : "Unlimited AI designs"}</span>
+                <span>{plan.max_designs ? `Up to ${plan.max_designs} saved designs` : "Unlimited saved designs"}</span>
+              </p>
+            )}
           </div>
           <Link href="/create" className="pf-cta inline-flex min-h-11 items-center rounded-full px-6 text-sm font-bold">+ New design</Link>
         </div>

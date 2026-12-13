@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { generatePosterImage } from "../../../lib/posterImageService";
-import { rateLimit, rejectOversizedRequest, requireApiUser, safeText } from "../../../lib/security/request";
+import { rejectOversizedRequest, requireApiUser, safeText } from "../../../lib/security/request";
+import { checkLimits } from "../../../lib/security/subscription";
 
 // AI poster: the browser sends the layout (the user's 3D box at the chosen
 // angle, size and place) and the flat front panel; the AI paints the whole
@@ -18,7 +19,7 @@ export async function POST(request) {
     if (sizeError) return NextResponse.json({ error: sizeError.error }, { status: sizeError.status });
     const auth = await requireApiUser(request);
     if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-    const limitError = rateLimit(request, "poster", 8);
+    const limitError = await checkLimits(request, auth.user, "poster", 8, true);
     if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
 
     const body = await request.json();

@@ -25,7 +25,6 @@ import {
 import { renderFrontOnly } from "../lib/layouts/front";
 import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
 import { BOX_SHAPES, SHAPE_GROUPS, getBoxShapeById, getShapesInGroup } from "../lib/boxShapes";
-import { checkGenerationLimit, recordGeneration } from "../lib/generationLimit";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
@@ -535,12 +534,6 @@ export default function EditorWorkspace() {
         return;
       }
 
-      const limitMessage = checkGenerationLimit();
-      if (limitMessage) {
-        setErrorMsg(limitMessage);
-        return;
-      }
-
       setErrorMsg(null);
       setAiLoading(true);
 
@@ -571,7 +564,6 @@ export default function EditorWorkspace() {
           );
           return;
         }
-        recordGeneration();
 
         const userAssetsObj = {
           logoDataUrl: logoUrl,
@@ -739,11 +731,6 @@ export default function EditorWorkspace() {
       setErrorMsg("Describe the vector element you want (e.g. gold ribbon seal).");
       return;
     }
-    const limitMessage = checkGenerationLimit();
-    if (limitMessage) {
-      setErrorMsg(limitMessage);
-      return;
-    }
     setErrorMsg(null);
     setVectorLoading(true);
     try {
@@ -762,7 +749,6 @@ export default function EditorWorkspace() {
         setErrorMsg(data?.error || "Could not create that vector element.");
         return;
       }
-      recordGeneration();
       await canvasRef.current?.addVectorSvg(data.svgText, `Vector: ${clean}`);
       setVectorPrompt("");
       setStatusMsg(`Added vector element (${data.provider})`);

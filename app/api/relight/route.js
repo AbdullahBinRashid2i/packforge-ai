@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { relightProductImage } from "../../../lib/aiService";
-import { isDataUrl, rateLimit, rejectOversizedRequest, requireApiUser } from "../../../lib/security/request";
+import { isDataUrl, rejectOversizedRequest, requireApiUser } from "../../../lib/security/request";
+import { checkLimits } from "../../../lib/security/subscription";
 
 export async function POST(request) {
   try {
@@ -8,8 +9,6 @@ export async function POST(request) {
     if (sizeError) return NextResponse.json({ error: sizeError.error }, { status: sizeError.status });
     const auth = await requireApiUser(request);
     if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-    const limitError = rateLimit(request, "relight", 10);
-    if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
     const body = await request.json();
     const { imageDataUrl, style, lighting } = body || {};
 
@@ -19,6 +18,8 @@ export async function POST(request) {
         { status: 400 }
       );
     }
+    const limitError = await checkLimits(request, auth.user, "relight", 10, true);
+    if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
 
     const result = await relightProductImage({ imageDataUrl, style, lighting });
 

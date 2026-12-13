@@ -36,7 +36,7 @@ Supabase: login + "projects" table (protected by Row Level Security)
 - API keys never reach the browser. Only the server reads them.
 - User B cannot open user A's project: Supabase Row Level Security checks the owner on every read, change and delete.
 - Uploads must be PNG, JPG or SVG under 2 MB (logo) or 3 MB (product photo).
-- AI is limited to 10 generations per hour per browser, plus a per-minute limit on the server.
+- Each account type has its own number of AI designs per day, counted in the database, plus a per-minute limit on the server. Admin has no limits.
 - If the AI fails, the app says "AI is busy. You can still design with your own images." and keeps working.
 
 ## Who built what

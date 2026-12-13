@@ -25,3 +25,6 @@ out/
 # Downloaded env file and local working backups
 env.download
 backups/pre-*/
+
+# Account rows with real email addresses (the repo is public)
+supabase/*.local.sql

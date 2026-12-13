@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
-import { rateLimit, rejectOversizedRequest, requireApiUser, safeText } from "../../../../lib/security/request";
-import { requireSubscriber } from "../../../../lib/security/subscription";
+import { rejectOversizedRequest, requireApiUser, safeText } from "../../../../lib/security/request";
+import { checkLimits, requireSubscriber, userClient } from "../../../../lib/security/subscription";
 
 // Posts a finished poster to ONE Facebook Page (the Page in META_PAGE_ID).
-// Only subscribed users may post or test (checked here, not in the browser).
+// Only Premium, Pro and Admin users may post or test (checked here, not in the browser).
 // GET          -> { configured, subscribed } so the Poster Maker can hide the button
 // GET ?test=1  -> { name } of the Page, to check the token before a demo
 // POST         -> form data: image (JPEG) + caption, returns { postId, url }
+//   with "at" (Unix seconds) and "days" (1 to 7) it schedules the post once a
+//   day instead, returns { scheduled }. Facebook keeps and publishes these.
 // The token only travels from this server to Meta, in a header, so it is
 // never in a URL, a log line or a reply to the browser.
 export const maxDuration = 60;
@@ -15,6 +17,7 @@ const GRAPH = "https://graph.facebook.com/v27.0";
 const MAX_IMAGE = 4 * 1024 * 1024; // Vercel refuses request bodies over 4.5 MB
 const POSTS_PER_HOUR = 5;
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_S = 24 * 60 * 60;
 
 // shortcut: counted in memory, so each Vercel instance counts on its own and a
 // restart resets it. Move to a Supabase table if the limit must be exact.
@@ -65,19 +68,40 @@ async function callMeta(path, token, init) {
   return { data };
 }
 
+// Meta's flow for a scheduled photo: upload it hidden, then attach it to a scheduled post.
+async function schedulePost(meta, jpeg, caption, at) {
+  const photo = new FormData();
+  photo.append("source", jpeg, "poster.jpg");
+  photo.append("published", "false");
+  photo.append("temporary", "true");
+  const upload = await callMeta(`${meta.pageId}/photos`, meta.token, { method: "POST", body: photo });
+  if (!upload.data?.id) return { error: upload.error || "Could not send the poster to Facebook. Please try again." };
+  const post = new FormData();
+  post.append("message", caption);
+  post.append("attached_media[0]", JSON.stringify({ media_fbid: upload.data.id }));
+  post.append("published", "false");
+  post.append("scheduled_publish_time", String(at));
+  post.append("unpublished_content_type", "SCHEDULED");
+  const { data, error } = await callMeta(`${meta.pageId}/feed`, meta.token, { method: "POST", body: post });
+  if (data?.id) return { at, id: data.id };
+  return { error: error || "No clear answer from Facebook. Check the scheduled posts of your Page before you try again." };
+}
+
 export async function GET(request) {
   const auth = await requireApiUser(request);
   if (auth.error) return reply("Please log in to post to Facebook.", auth.status);
   const meta = settings();
-  const notPaid = meta && (await requireSubscriber(request, auth.user));
-  if (!new URL(request.url).searchParams.has("test")) return NextResponse.json({ configured: Boolean(meta), subscribed: Boolean(meta) && !notPaid });
+  const access = meta ? await requireSubscriber(request) : {};
+  if (!new URL(request.url).searchParams.has("test")) return NextResponse.json({ configured: Boolean(meta), subscribed: Boolean(access.plan) });
 
   if (!meta) return reply("Facebook posting is not set up.", 503);
-  if (notPaid) return reply(notPaid.error, notPaid.status);
-  const limited = rateLimit(request, "facebook-test", 10);
+  if (access.error) return reply(access.error, access.status);
+  const limited = await checkLimits(request, auth.user, "facebook-test", 10);
   if (limited) return reply(limited.error, limited.status);
-  const { data, error } = await callMeta(`${meta.pageId}?fields=name`, meta.token);
+  // "me" is the Page itself only with a Page token. A user token can read the Page but not post to it.
+  const { data, error } = await callMeta("me?fields=id,name", meta.token);
   if (!data?.name) return reply(error || "Could not reach Facebook. Check the internet connection and try again.", 502);
+  if (data.id !== meta.pageId) return reply("This is not the token of your Page, so posting will not work. Put the Page token in META_PAGE_ACCESS_TOKEN.", 502);
   return NextResponse.json({ name: data.name });
 }
 
@@ -88,8 +112,8 @@ export async function POST(request) {
   if (auth.error) return reply("Please log in to post to Facebook.", auth.status);
   const meta = settings();
   if (!meta) return reply("Facebook posting is not set up.", 503);
-  const notPaid = await requireSubscriber(request, auth.user);
-  if (notPaid) return reply(notPaid.error, notPaid.status);
+  const access = await requireSubscriber(request);
+  if (access.error) return reply(access.error, access.status);
 
   const form = await request.formData().catch(() => null);
   const image = form?.get("image");
@@ -97,19 +121,41 @@ export async function POST(request) {
   const bytes = new Uint8Array(await image.arrayBuffer());
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) return reply("The poster must be a JPEG image.", 400);
 
+  const caption = safeText(form.get("caption"), 2000);
   const now = Date.now();
+  const at = form.has("at") ? Number(form.get("at")) : null;
+  const days = Number(form.get("days") || 1);
+  if (at !== null) {
+    const ok = Number.isInteger(at) && Number.isInteger(days) && days >= 1 && days <= 7
+      && at >= now / 1000 + 10 * 60 && at + (days - 1) * DAY_S <= now / 1000 + 30 * DAY_S;
+    if (!ok) return reply("Pick a time between 10 minutes and 30 days from now.", 400);
+  }
+
   const times = (postTimes.get(auth.user.id) || []).filter((t) => t > now - HOUR_MS);
-  if (times.length >= POSTS_PER_HOUR) {
+  if (times.length >= POSTS_PER_HOUR && access.plan.id !== "admin") {
     const minutes = Math.ceil((times[0] + HOUR_MS - now) / 60_000);
     return reply(`You can post ${POSTS_PER_HOUR} times per hour. Try again in about ${minutes} min.`, 429);
   }
   times.push(now);
   postTimes.set(auth.user.id, times);
 
+  const jpeg = new Blob([bytes], { type: "image/jpeg" });
+  if (at !== null) {
+    const results = await Promise.all(Array.from({ length: days }, (_, i) => schedulePost(meta, jpeg, caption, at + i * DAY_S)));
+    const done = results.filter((r) => r.id);
+    const problem = results.find((r) => r.error)?.error;
+    if (!done.length) return reply(problem, 502);
+    const { error: listError } = await userClient(request).from("scheduled_posts").insert(
+      done.map((r) => ({ facebook_post_id: r.id, caption, post_at: new Date(r.at * 1000).toISOString() }))
+    );
+    if (listError) console.warn("[facebook] scheduled, but not saved to the list:", listError.code);
+    return NextResponse.json({ scheduled: done.length, warning: problem && `Only ${done.length} of ${days} posts were scheduled. ${problem}` });
+  }
+
   const body = new FormData();
-  body.append("source", new Blob([bytes], { type: "image/jpeg" }), "poster.jpg");
+  body.append("source", jpeg, "poster.jpg");
   // Meta renamed "message" to "caption" for photos; "message" is deprecated.
-  body.append("caption", safeText(form.get("caption"), 2000));
+  body.append("caption", caption);
   const { data, error } = await callMeta(`${meta.pageId}/photos`, meta.token, { method: "POST", body });
   if (error) {
     times.splice(times.indexOf(now), 1); // Meta refused, so nothing was posted: do not count it

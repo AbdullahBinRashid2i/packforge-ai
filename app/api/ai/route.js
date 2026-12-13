@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { generateArtwork, generateVectorElement } from "../../../lib/aiService";
-import { rateLimit, rejectOversizedRequest, requireApiUser, safeText } from "../../../lib/security/request";
+import { rejectOversizedRequest, requireApiUser, safeText } from "../../../lib/security/request";
+import { checkLimits } from "../../../lib/security/subscription";
 
 export async function POST(request) {
   try {
@@ -8,8 +9,6 @@ export async function POST(request) {
     if (sizeError) return NextResponse.json({ error: sizeError.error }, { status: sizeError.status });
     const auth = await requireApiUser(request);
     if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-    const limitError = rateLimit(request, "ai", 12);
-    if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
     const body = await request.json();
     const {
       action = "box",
@@ -32,6 +31,8 @@ export async function POST(request) {
     if (!prompt || (typeof customEnhancedPrompt !== "string" || customEnhancedPrompt.length > 2000)) {
       return NextResponse.json({ error: "Please provide a valid design prompt." }, { status: 400 });
     }
+    const limitError = await checkLimits(request, auth.user, "ai", 12, true);
+    if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
     if (action === "vector") {
       const vecResult = await generateVectorElement({ prompt, style, colorChoice });
       if (!vecResult.ok) {

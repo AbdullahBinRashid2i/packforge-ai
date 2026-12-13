@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { productAnglesAi, relightProductAi, removeProductBackground } from "../../../lib/productPhotoService";
-import { rateLimit, rejectOversizedRequest, requireApiUser } from "../../../lib/security/request";
+import { rejectOversizedRequest, requireApiUser } from "../../../lib/security/request";
+import { checkLimits } from "../../../lib/security/subscription";
 
 // One route for the product photo studio.
 // action: "remove-bg" | "relight" | "angles"
@@ -14,13 +15,14 @@ export async function POST(request) {
     if (sizeError) return NextResponse.json({ error: sizeError.error }, { status: sizeError.status });
     const auth = await requireApiUser(request);
     if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-    const limitError = rateLimit(request, "product-photo", 12);
-    if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
 
     const { action, imageDataUrl, lighting } = (await request.json()) || {};
     if (typeof imageDataUrl !== "string" || imageDataUrl.length > 7 * 1024 * 1024 || !PHOTO_URL.test(imageDataUrl)) {
       return NextResponse.json({ error: "Please upload a PNG or JPEG product photo under 5 MB." }, { status: 400 });
     }
+    // Background removal runs by itself on uploads, so it does not use up an AI design
+    const limitError = await checkLimits(request, auth.user, "product-photo", 12, action !== "remove-bg");
+    if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
     const light = {
       angle: Number(lighting?.angle) || -125,
       color: typeof lighting?.color === "string" ? lighting.color.slice(0, 9) : "#FFF4E0",

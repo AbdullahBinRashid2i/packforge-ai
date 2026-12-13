@@ -36,7 +36,8 @@ Run the route checks again with `node scripts/test-facebook.mjs`. They post noth
 
 ## Known limits
 
-- **Any user with a running paid plan can post to this one Page.** Free users cannot, and the server checks it (`lib/security/subscription.js`).
+- **Every Premium, Pro and Admin account posts to this one Page.** Free accounts cannot, and the server checks it (`lib/security/subscription.js`).
 - The hourly limit is kept in server memory. On Vercel a restart resets it, and each server copy counts separately.
 - The new texts are in English only.
-- Posting is by click only. There is no schedule and no customer's own Page yet.
+- Scheduling: once, or every day for 3 or 7 days, 10 minutes to 30 days ahead. Facebook keeps and publishes the posts, so the app needs no timer. Not tried on the real Page yet. A daily schedule repeats the same poster. Change or cancel a post on Facebook; the list in the app does not follow such changes.
+- There is no customer's own Page yet.

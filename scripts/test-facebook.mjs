@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 
 registerHooks({
   resolve(spec, ctx, next) {
-    if (spec === "next/server" || /lib\/security\/(request|subscription)$/.test(spec)) spec += ".js";
+    if (spec === "next/server" || spec === "./request" || /lib\/security\/(request|subscription)$/.test(spec)) spec += ".js";
     return next(spec, ctx);
   },
 });
@@ -20,31 +20,24 @@ Object.assign(process.env, {
   META_PAGE_ACCESS_TOKEN: TOKEN,
 });
 
-const soon = new Date(Date.now() + 86_400_000).toISOString();
-const past = new Date(Date.now() - 86_400_000).toISOString();
-const paid = { plan: "paid", status: "active", current_period_end: soon };
-const rows = {
-  free: { plan: "free", status: "active", current_period_end: null },
-  freeWithDate: { plan: "free", status: "active", current_period_end: soon },
-  ended: { ...paid, current_period_end: past },
-  noEnd: { ...paid, current_period_end: null },
-  canceled: { ...paid, status: "canceled" },
-  late: { ...paid, status: "past_due" },
-};
 const plan = (user) => {
-  if (user === "dbDown") return Response.json({ code: "PGRST205", message: "no table" }, { status: 404 });
-  return Response.json(user === "noRow" ? [] : [rows[user] || paid]);
+  if (user === "dbDown") return Response.json({ code: "PGRST202", message: "no function" }, { status: 404 });
+  const id = ["free", "admin"].includes(user) ? user : "premium";
+  return Response.json({ id, can_post: id !== "free" });
 };
 
 const realFetch = globalThis.fetch;
 let meta; // how the fake Meta answers
 let calls = [];
+let saved = []; // rows written to scheduled_posts
 globalThis.fetch = async (url, init) => {
   if (String(url).includes("supabase.co")) {
     const user = new Headers(init.headers).get("authorization").slice(7);
-    if (String(url).includes("/rest/v1/subscriptions")) {
-      assert.ok(String(url).includes(`user_id=eq.${user}`));
-      return plan(user);
+    if (String(url).includes("/rest/v1/rpc/my_plan")) return plan(user);
+    if (String(url).includes("/rest/v1/rpc/use_ai")) return Response.json(user !== "usedUp");
+    if (String(url).includes("/rest/v1/scheduled_posts")) {
+      saved.push(...JSON.parse(init.body));
+      return new Response(null, { status: 201 });
     }
     return Response.json({ id: user, aud: "authenticated" });
   }
@@ -57,15 +50,17 @@ for (const k of ["log", "warn", "error"]) console[k] = (...a) => seen.push(a.joi
 const say = (s) => process.stdout.write(s + "\n");
 
 const { GET, POST } = await import("../app/api/social/facebook/route.js");
+const { checkLimits } = await import("../lib/security/subscription.js");
 const API = "http://localhost/api/social/facebook";
 const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2])], { type: "image/jpeg" });
-async function run(handler, { user, query = "", image = jpeg(), caption = "Hello" } = {}) {
+async function run(handler, { user, query = "", image = jpeg(), caption = "Hello", ...extra } = {}) {
   const init = { headers: user ? { Authorization: `Bearer ${user}` } : {} };
   if (handler === POST) {
     init.method = "POST";
     init.body = new FormData();
     init.body.append("image", image, "p.jpg");
     init.body.append("caption", caption);
+    for (const [k, v] of Object.entries(extra)) init.body.append(k, v);
   }
   const res = await handler(new Request(API + query, init));
   const text = await res.text();
@@ -75,7 +70,39 @@ async function run(handler, { user, query = "", image = jpeg(), caption = "Hello
 const fails = (code, error_subcode) => () => Response.json({ error: { code, error_subcode, message: TOKEN } }, { status: 400 });
 const posts = () => Response.json({ id: "9", post_id: "123_9" });
 
+const inMin = (m) => Math.floor(Date.now() / 1000) + m * 60;
+const limitsOf = async (user, name) => (await checkLimits(new Request(API, { headers: { Authorization: `Bearer ${user}` } }), { id: user }, name, 2, true))?.status;
+
 const tests = {
+  "schedule: 3 daily posts go to Facebook's queue and the user's list": async () => {
+    meta = (url) => Response.json({ id: String(url).includes("/photos") ? "77" : "123_1" });
+    saved = [];
+    const at = inMin(60);
+    assert.equal((await run(POST, { user: "s", at, days: 3 })).scheduled, 3);
+    const feed = calls.filter((c) => c.url.endsWith("/123/feed")).map((c) => c.init.body);
+    assert.deepEqual(feed.map((b) => Number(b.get("scheduled_publish_time"))), [at, at + 86400, at + 2 * 86400]);
+    assert.ok(feed.every((b) => b.get("published") === "false" && b.get("attached_media[0]") === '{"media_fbid":"77"}'));
+    const photos = calls.filter((c) => c.url.endsWith("/123/photos"));
+    assert.ok(photos.length === 3 && photos.every((c) => c.init.body.get("published") === "false"));
+    assert.equal(saved.length, 3);
+  },
+  "schedule: a bad time never reaches Facebook": async () => {
+    meta = posts;
+    for (const bad of [{ at: inMin(5) }, { at: inMin(31 * 1440) }, { at: "soon" }, { at: "" }, { at: inMin(60), days: 8 }, { at: inMin(28 * 1440), days: 7 }])
+      assert.equal((await run(POST, { user: "s2", ...bad })).status, 400, JSON.stringify(bad));
+    assert.equal(calls.length, 0);
+  },
+  "schedule: Facebook refusing is reported, nothing is listed": async () => {
+    meta = fails(200);
+    saved = [];
+    assert.match((await run(POST, { user: "s3", at: inMin(60) })).error, /permission is missing/);
+    assert.equal(saved.length, 0);
+  },
+  "limits: used-up day is refused, per-minute limit holds, Admin skips it": async () => {
+    assert.equal(await limitsOf("usedUp", "t1"), 429);
+    assert.deepEqual([await limitsOf("a", "t2"), await limitsOf("a", "t2"), await limitsOf("a", "t2")], [undefined, undefined, 429]);
+    assert.deepEqual([await limitsOf("admin", "t3"), await limitsOf("admin", "t3"), await limitsOf("admin", "t3")], [undefined, undefined, undefined]);
+  },
   "login required, SKIP_API_AUTH ignored in production": async () => {
     meta = posts;
     assert.equal((await run(GET)).status, 401);
@@ -90,13 +117,12 @@ const tests = {
     assert.equal((await run(GET, { user: "a" })).configured, true);
     assert.equal(calls.length, 0);
   },
-  "only a running paid plan may post or test, and nothing reaches Facebook": async () => {
+  "a Free account may not post, schedule or test, and nothing reaches Facebook": async () => {
     meta = posts;
-    for (const user of ["free", "freeWithDate", "ended", "noEnd", "canceled", "late", "noRow"]) {
-      assert.equal((await run(GET, { user })).subscribed, false, user);
-      assert.equal((await run(GET, { user, query: "?test=1" })).status, 403, user);
-      assert.equal((await run(POST, { user })).status, 403, user);
-    }
+    assert.equal((await run(GET, { user: "free" })).subscribed, false);
+    assert.equal((await run(GET, { user: "free", query: "?test=1" })).status, 403);
+    assert.equal((await run(POST, { user: "free" })).status, 403);
+    assert.equal((await run(POST, { user: "free", at: inMin(60) })).status, 403);
     assert.equal((await run(POST, { user: "dbDown" })).status, 503);
     assert.equal(calls.length, 0);
     assert.equal((await run(GET, { user: "a" })).subscribed, true);
@@ -104,7 +130,9 @@ const tests = {
   "test connection shows the Page name (fake Meta)": async () => {
     meta = () => Response.json({ name: "Demo Page", id: "123" });
     assert.equal((await run(GET, { user: "a", query: "?test=1" })).name, "Demo Page");
-    assert.match(calls[0].url, /\/v27\.0\/123\?fields=name$/);
+    assert.match(calls[0].url, /\/v27\.0\/me\?fields=id,name$/);
+    meta = () => Response.json({ name: "A Person", id: "456" }); // what Meta answers for a user token
+    assert.match((await run(GET, { user: "a", query: "?test=1" })).error, /not the token of your Page/);
   },
   "post sends image and caption, returns the link (fake Meta)": async () => {
     meta = posts;
@@ -135,6 +163,7 @@ const tests = {
     for (let i = 0; i < 5; i++) assert.equal((await run(POST, { user: "c" })).status, 200);
     assert.equal((await run(POST, { user: "c" })).status, 429);
     assert.equal((await run(POST, { user: "d" })).status, 200);
+    for (let i = 0; i < 6; i++) assert.equal((await run(POST, { user: "admin" })).status, 200);
   },
   "wrong token gives a friendly error (real Meta server)": async () => {
     meta = realFetch;

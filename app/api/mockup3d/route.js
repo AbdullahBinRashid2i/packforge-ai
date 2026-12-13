@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { create3DMockup } from "../../../lib/dieCutService";
-import { isDataUrl, rateLimit, rejectOversizedRequest, requireApiUser, safeText } from "../../../lib/security/request";
+import { isDataUrl, rejectOversizedRequest, requireApiUser, safeText } from "../../../lib/security/request";
+import { checkLimits } from "../../../lib/security/subscription";
 
 export async function POST(request) {
   try {
@@ -8,7 +9,7 @@ export async function POST(request) {
     if (sizeError) return NextResponse.json({ error: sizeError.error }, { status: sizeError.status });
     const auth = await requireApiUser(request);
     if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-    const limitError = rateLimit(request, "mockup", 10);
+    const limitError = await checkLimits(request, auth.user, "mockup", 10);
     if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
     const body = await request.json();
     const { dielineId, artworkDataUrl, name } = body || {};
