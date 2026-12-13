@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { rejectOversizedRequest, requireApiUser, safeText } from "../../../../lib/security/request";
-import { checkLimits, requireSubscriber, userClient } from "../../../../lib/security/subscription";
+import { checkLimits, userClient } from "../../../../lib/security/subscription";
 
 // Posts a finished poster to ONE Facebook Page (the Page in META_PAGE_ID).
-// Only the Page owner's account (META_PAGE_OWNER_EMAIL) may post or test, not even Admin.
-// Checked here, not in the browser.
-// GET          -> { configured, locked } where locked says why this user may not post
+// Only the Page owner's account may post or test, not even Admin. Which account
+// that is lives in the Supabase table facebook_owner (supabase/switch-facebook-account.sql),
+// or META_PAGE_OWNER_EMAIL when that table has no row. Checked here, not in the browser.
+// The owner may post on any plan: it is their own Page.
+// GET          -> { configured, owner, locked } where locked says why this user may not post
 // GET ?test=1  -> { name } of the Page, to check the token before a demo
 // POST         -> form data: image (JPEG) + caption, returns { postId, url }
 //   with "at" (Unix seconds) and "days" (1 to 7) it schedules the post once a
@@ -30,13 +32,16 @@ function settings() {
   const pageId = process.env.META_PAGE_ID?.trim();
   const token = process.env.META_PAGE_ACCESS_TOKEN?.trim();
   const owner = process.env.META_PAGE_OWNER_EMAIL?.trim().toLowerCase();
-  return pageId && token && owner ? { pageId: encodeURIComponent(pageId), token, owner } : null;
+  return pageId && token ? { pageId: encodeURIComponent(pageId), token, owner } : null;
 }
 
 // user comes from Supabase (requireApiUser), so the email cannot be faked by the browser
 async function requireOwner(request, user, meta) {
-  if (user.email?.toLowerCase() !== meta.owner) return { error: "Posting is locked. Only the owner of the connected Facebook Page can post.", status: 403 };
-  return requireSubscriber(request);
+  const { data, error } = await userClient(request).rpc("is_facebook_owner");
+  if (error) console.warn("[facebook] could not read facebook_owner:", error.code);
+  const owner = typeof data === "boolean" ? data : Boolean(meta.owner) && user.email?.toLowerCase() === meta.owner;
+  if (!owner) return { error: "Posting is locked. Only the owner of the connected Facebook Page can post.", status: 403 };
+  return { plan: { id: "owner" } };
 }
 
 function friendlyError({ code, error_subcode: subcode } = {}) {
@@ -100,7 +105,7 @@ export async function GET(request) {
   if (auth.error) return reply("Please log in to post to Facebook.", auth.status);
   const meta = settings();
   const access = meta ? await requireOwner(request, auth.user, meta) : {};
-  if (!new URL(request.url).searchParams.has("test")) return NextResponse.json({ configured: Boolean(meta), locked: access.error || null });
+  if (!new URL(request.url).searchParams.has("test")) return NextResponse.json({ configured: Boolean(meta), owner: Boolean(meta && !access.error), locked: access.error || null });
 
   if (!meta) return reply("Facebook posting is not set up.", 503);
   if (access.error) return reply(access.error, access.status);
