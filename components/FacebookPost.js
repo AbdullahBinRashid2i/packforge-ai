@@ -61,15 +61,16 @@ export default function FacebookPost({ getImage, posterKey, draft = "", ready })
     setError("");
   }, [posterKey, draft]);
 
-  if (!configured) {
-    return <p className="text-[13px] text-ink/60" role="status">{error || (configured === null ? "Checking Facebook…" : "Facebook is not connected to this website yet.")}</p>;
+  if (configured === null && !error) {
+    return <p className="text-[13px] text-ink/60" role="status">Checking Facebook…</p>;
   }
-  if (locked) {
+  // Every account but the Page owner's: no Facebook for them yet
+  if (!configured || locked) {
     return (
       <section>
         <h2 className="mb-3 font-bold">3. What to say</h2>
         <button type="button" disabled className="w-full py-2.5 rounded-full bg-primary text-white text-sm font-bold opacity-60">🔒 Post now</button>
-        <p className="mt-2 text-[13px] text-ink/60">{locked}</p>
+        <p className="mt-2 text-[13px] text-ink/60" role="status">{error || "Coming soon: Facebook posting will be connected to your account."}</p>
       </section>
     );
   }
@@ -113,6 +114,7 @@ export default function FacebookPost({ getImage, posterKey, draft = "", ready })
   return (
     <section>
       <h2 className="mb-3 font-bold">3. What to say</h2>
+      <p className="mb-2 rounded-xl bg-primary/5 px-3 py-2 text-[12px] text-primary font-semibold">✓ Your account is connected to the Facebook Page. You can post and schedule.</p>
       <textarea
         value={caption}
         onChange={(e) => setCaption(e.target.value)}

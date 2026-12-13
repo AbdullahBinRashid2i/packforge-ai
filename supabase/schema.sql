@@ -228,8 +228,33 @@ create policy "Users can add their own scheduled posts"
 revoke all on public.scheduled_posts from anon, authenticated;
 grant select, insert on public.scheduled_posts to authenticated;
 
--- 6. Who may call the functions -------------------------------------------------
+-- 6. The account linked to the Facebook Page -----------------------------------
+-- One row: the login email of the only account that may post. To switch
+-- accounts, run supabase/switch-facebook-account.sql. No row = the server
+-- falls back to META_PAGE_OWNER_EMAIL.
+
+create table if not exists public.facebook_owner (
+  id int primary key default 1 check (id = 1),
+  email text not null
+);
+alter table public.facebook_owner enable row level security;
+revoke all on public.facebook_owner from anon, authenticated;
+
+-- true / false for the logged-in user, null when no account is set yet
+create or replace function public.is_facebook_owner()
+returns boolean
+language sql stable security definer set search_path = ''
+as $$
+  select case when not exists (select 1 from public.facebook_owner) then null
+    else exists (
+      select 1 from public.facebook_owner f join auth.users u on lower(u.email) = lower(trim(f.email))
+      where u.id = auth.uid()
+    ) end;
+$$;
+
+-- 7. Who may call the functions -------------------------------------------------
 
 revoke execute on function public.create_free_plan(), public.check_design_limit(), public.active_plan(uuid),
   public.my_plan(), public.use_ai() from public, anon, authenticated;
-grant execute on function public.my_plan(), public.use_ai() to authenticated;
+revoke execute on function public.is_facebook_owner() from public, anon;
+grant execute on function public.my_plan(), public.use_ai(), public.is_facebook_owner() to authenticated;
