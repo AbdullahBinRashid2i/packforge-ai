@@ -4,12 +4,12 @@
 // without their own files. Picking one goes through the same take(file)
 // as an upload (same checks, same logo clean-up).
 export const SAMPLE_LOGOS = [
-  { src: "/samples/logos/oakline-coffee.svg", name: "Oakline Coffee" },
-  { src: "/samples/logos/sunny-grove.svg", name: "Sunny Grove" },
-  { src: "/samples/logos/bloom-and-co.svg", name: "Bloom & Co" },
-  { src: "/samples/logos/northpeak.svg", name: "Northpeak (white background)" },
-  { src: "/samples/logos/kiwi-kitchen.svg", name: "Kiwi Kitchen" },
-  { src: "/samples/logos/atlas-foods.svg", name: "Atlas Foods" },
+  { src: "/samples/logos/oakline-coffee.png", name: "Oakline Coffee" },
+  { src: "/samples/logos/sunny-grove.png", name: "Sunny Grove" },
+  { src: "/samples/logos/bloom-and-co.png", name: "Bloom & Co" },
+  { src: "/samples/logos/northpeak.png", name: "Northpeak" },
+  { src: "/samples/logos/kiwi-kitchen.png", name: "Kiwi Kitchen" },
+  { src: "/samples/logos/atlas-foods.png", name: "Atlas Foods" },
 ];
 
 export const SAMPLE_PRODUCTS = [
