@@ -14,6 +14,7 @@ import EditModeOverlay from "./EditModeOverlay";
 import ProductPhotoStudio from "./ProductPhotoStudio";
 import PosterStudio from "./PosterStudio";
 import ImageDropZone, { useImageTake, useImagePasteTarget } from "./ui/ImageDropZone";
+import SamplePicker from "./ui/SamplePicker";
 import VoiceButton from "./ui/VoiceButton";
 import { LogoMark } from "./site/Logo";
 import { PALETTES } from "../lib/palettes";
@@ -1275,6 +1276,15 @@ export default function EditorWorkspace() {
               </ImageDropZone>
             </div>
             <p className="-mt-1 text-[10px] text-ink/45">Click, drag a file, or point at a button and press Ctrl+V.</p>
+            <SamplePicker compact kind="logo" take={aiLogoInput.take} onError={setErrorMsg} />
+            <SamplePicker
+              compact
+              kind="product"
+              take={aiProductInput.take}
+              onError={setErrorMsg}
+              onAiMakes={() => setUserProductUrl(null)}
+              aiSelected={!userProductUrl}
+            />
             <button
               type="button"
               onClick={() => setPhotoStudioOpen(true)}
