@@ -1,6 +1,6 @@
 # Post to Facebook Page: report (2026-12-13)
 
-Posting has its own page, `/post` ("Post" in the top bar): pick a saved project, check the caption, then "Post now" or "Schedule post", each with a confirm step. "Use in Post" in the Poster studio saves the poster with its project. Without both settings below, the page says that Facebook is not connected. The tests below were run when posting was still inside the Poster studio.
+Posting has its own page, `/post` ("Post" in the top bar): pick a saved project, check the caption, then "Post now" or "Schedule post", each with a confirm step. "Use in Post" in the Poster studio saves the poster with its project. Without all three settings below, the page says that Facebook is not connected. The tests below were run when posting was still inside the Poster studio.
 
 ## Settings (server only)
 
@@ -8,6 +8,7 @@ Posting has its own page, `/post` ("Post" in the top bar): pick a saved project,
 | --- | --- |
 | `META_PAGE_ID` | the Page's number |
 | `META_PAGE_ACCESS_TOKEN` | the **Page** token, not the user token |
+| `META_PAGE_OWNER_EMAIL` | the login email of the only account that may post |
 
 Put them in `.env.local` for local use, and in Vercel (then redeploy) for the live site. Never commit them.
 
@@ -37,7 +38,7 @@ Run the route checks again with `node scripts/test-facebook.mjs`. They post noth
 
 ## Known limits
 
-- **Every Premium, Pro and Admin account posts to this one Page.** Free accounts cannot, and the server checks it (`lib/security/subscription.js`).
+- **Only the Page owner's account can post.** Everyone else, also Admin, sees the button locked, and the server refuses them.
 - The hourly limit is kept in server memory. On Vercel a restart resets it, and each server copy counts separately.
 - The new texts are in English only.
 - Scheduling: once, or every day for 3 or 7 days, 10 minutes to 30 days ahead. Facebook keeps and publishes the posts, so the app needs no timer. Not tried on the real Page yet. A daily schedule repeats the same poster. Change or cancel a post on Facebook; the list in the app does not follow such changes.

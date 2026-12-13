@@ -63,6 +63,6 @@ Create the database tables by running [`supabase/schema.sql`](supabase/schema.sq
 - Supabase Row Level Security means a user can only read, change or delete their own projects.
 - Every new user gets a Free row in `subscriptions`. Users can read their account type but not change it.
 - Uploads accept PNG, JPG or SVG only, up to 2 MB for logos and 3 MB for product photos.
-- Account types: Free (10 AI designs a day, 5 saved designs), Premium (50 and 50, Facebook posting), Pro (200, no saved limit, Facebook posting) and Admin (no limits). The numbers are in the Supabase table `plans`, and the database checks them.
+- Account types: Free (10 AI designs a day, 5 saved designs), Premium (50 and 50, Facebook posting), Pro (200, no saved limit, Facebook posting) and Admin (no limits). The numbers are in the Supabase table `plans`, and the database checks them. For now only the owner of the connected Facebook Page (`META_PAGE_OWNER_EMAIL`) can post, not even Admin.
 
 Exported files are drafts. A print shop must check them before printing.

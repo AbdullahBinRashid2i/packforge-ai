@@ -30,7 +30,7 @@ const localInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_0
 // draft: the first caption for this project; the user can change it.
 export default function FacebookPost({ getImage, posterKey, draft = "", ready }) {
   const [configured, setConfigured] = useState(null); // null while checking
-  const [subscribed, setSubscribed] = useState(false);
+  const [locked, setLocked] = useState(null); // why this account may not post
   const [caption, setCaption] = useState("");
   const [phase, setPhase] = useState("idle"); // idle | confirm | confirm-schedule | posting | posted | scheduled
   const [postUrl, setPostUrl] = useState("");
@@ -44,7 +44,7 @@ export default function FacebookPost({ getImage, posterKey, draft = "", ready })
   useEffect(() => {
     callApi(API).then((d) => {
       setConfigured(d.configured === true);
-      setSubscribed(d.subscribed === true);
+      setLocked(d.locked);
     }).catch((err) => setError(err.message));
     loadQueue();
   }, []);
@@ -64,11 +64,12 @@ export default function FacebookPost({ getImage, posterKey, draft = "", ready })
   if (!configured) {
     return <p className="text-[13px] text-ink/60" role="status">{error || (configured === null ? "Checking Facebook…" : "Facebook is not connected to this website yet.")}</p>;
   }
-  if (!subscribed) {
+  if (locked) {
     return (
       <section>
         <h2 className="mb-3 font-bold">3. What to say</h2>
-        <p className="text-[13px] text-ink/60">Posting and scheduling are for Premium and Pro accounts.</p>
+        <button type="button" disabled className="w-full py-2.5 rounded-full bg-primary text-white text-sm font-bold opacity-60">🔒 Post now</button>
+        <p className="mt-2 text-[13px] text-ink/60">{locked}</p>
       </section>
     );
   }

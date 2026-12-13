@@ -3,8 +3,9 @@ import { rejectOversizedRequest, requireApiUser, safeText } from "../../../../li
 import { checkLimits, requireSubscriber, userClient } from "../../../../lib/security/subscription";
 
 // Posts a finished poster to ONE Facebook Page (the Page in META_PAGE_ID).
-// Only Premium, Pro and Admin users may post or test (checked here, not in the browser).
-// GET          -> { configured, subscribed } so the Poster Maker can hide the button
+// Only the Page owner's account (META_PAGE_OWNER_EMAIL) may post or test, not even Admin.
+// Checked here, not in the browser.
+// GET          -> { configured, locked } where locked says why this user may not post
 // GET ?test=1  -> { name } of the Page, to check the token before a demo
 // POST         -> form data: image (JPEG) + caption, returns { postId, url }
 //   with "at" (Unix seconds) and "days" (1 to 7) it schedules the post once a
@@ -28,7 +29,14 @@ const reply = (error, status) => NextResponse.json({ error }, { status });
 function settings() {
   const pageId = process.env.META_PAGE_ID?.trim();
   const token = process.env.META_PAGE_ACCESS_TOKEN?.trim();
-  return pageId && token ? { pageId: encodeURIComponent(pageId), token } : null;
+  const owner = process.env.META_PAGE_OWNER_EMAIL?.trim().toLowerCase();
+  return pageId && token && owner ? { pageId: encodeURIComponent(pageId), token, owner } : null;
+}
+
+// user comes from Supabase (requireApiUser), so the email cannot be faked by the browser
+async function requireOwner(request, user, meta) {
+  if (user.email?.toLowerCase() !== meta.owner) return { error: "Posting is locked. Only the owner of the connected Facebook Page can post.", status: 403 };
+  return requireSubscriber(request);
 }
 
 function friendlyError({ code, error_subcode: subcode } = {}) {
@@ -91,8 +99,8 @@ export async function GET(request) {
   const auth = await requireApiUser(request);
   if (auth.error) return reply("Please log in to post to Facebook.", auth.status);
   const meta = settings();
-  const access = meta ? await requireSubscriber(request) : {};
-  if (!new URL(request.url).searchParams.has("test")) return NextResponse.json({ configured: Boolean(meta), subscribed: Boolean(access.plan) });
+  const access = meta ? await requireOwner(request, auth.user, meta) : {};
+  if (!new URL(request.url).searchParams.has("test")) return NextResponse.json({ configured: Boolean(meta), locked: access.error || null });
 
   if (!meta) return reply("Facebook posting is not set up.", 503);
   if (access.error) return reply(access.error, access.status);
@@ -112,7 +120,7 @@ export async function POST(request) {
   if (auth.error) return reply("Please log in to post to Facebook.", auth.status);
   const meta = settings();
   if (!meta) return reply("Facebook posting is not set up.", 503);
-  const access = await requireSubscriber(request);
+  const access = await requireOwner(request, auth.user, meta);
   if (access.error) return reply(access.error, access.status);
 
   const form = await request.formData().catch(() => null);

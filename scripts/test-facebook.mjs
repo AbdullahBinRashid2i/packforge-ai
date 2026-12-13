@@ -39,7 +39,7 @@ globalThis.fetch = async (url, init) => {
       saved.push(...JSON.parse(init.body));
       return new Response(null, { status: 201 });
     }
-    return Response.json({ id: user, aud: "authenticated" });
+    return Response.json({ id: user, email: `${user}@test.com`, aud: "authenticated" });
   }
   calls.push({ url: String(url), init });
   return meta(url, init);
@@ -53,7 +53,8 @@ const { GET, POST } = await import("../app/api/social/facebook/route.js");
 const { checkLimits } = await import("../lib/security/subscription.js");
 const API = "http://localhost/api/social/facebook";
 const jpeg = () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2])], { type: "image/jpeg" });
-async function run(handler, { user, query = "", image = jpeg(), caption = "Hello", ...extra } = {}) {
+async function run(handler, { user, owner = user, query = "", image = jpeg(), caption = "Hello", ...extra } = {}) {
+  process.env.META_PAGE_OWNER_EMAIL = `${owner}@Test.com`;
   const init = { headers: user ? { Authorization: `Bearer ${user}` } : {} };
   if (handler === POST) {
     init.method = "POST";
@@ -117,15 +118,27 @@ const tests = {
     assert.equal((await run(GET, { user: "a" })).configured, true);
     assert.equal(calls.length, 0);
   },
-  "a Free account may not post, schedule or test, and nothing reaches Facebook": async () => {
+  "only the Page owner may post: Free, Premium and Admin are refused, nothing reaches Facebook": async () => {
     meta = posts;
-    assert.equal((await run(GET, { user: "free" })).subscribed, false);
+    for (const user of ["free", "a", "admin"]) {
+      assert.match((await run(GET, { user, owner: "own" })).locked, /Only the owner/);
+      assert.equal((await run(GET, { user, owner: "own", query: "?test=1" })).status, 403);
+      assert.equal((await run(POST, { user, owner: "own" })).status, 403);
+      assert.equal((await run(POST, { user, owner: "own", at: inMin(60) })).status, 403);
+    }
+    assert.equal(calls.length, 0);
+    assert.equal((await run(GET, { user: "own" })).locked, null);
+    assert.equal((await run(POST, { user: "own" })).status, 200);
+  },
+  "an owner on a Free account may not post, schedule or test, and nothing reaches Facebook": async () => {
+    meta = posts;
+    assert.match((await run(GET, { user: "free" })).locked, /Premium and Pro/);
     assert.equal((await run(GET, { user: "free", query: "?test=1" })).status, 403);
     assert.equal((await run(POST, { user: "free" })).status, 403);
     assert.equal((await run(POST, { user: "free", at: inMin(60) })).status, 403);
     assert.equal((await run(POST, { user: "dbDown" })).status, 503);
     assert.equal(calls.length, 0);
-    assert.equal((await run(GET, { user: "a" })).subscribed, true);
+    assert.equal((await run(GET, { user: "a" })).locked, null);
   },
   "test connection shows the Page name (fake Meta)": async () => {
     meta = () => Response.json({ name: "Demo Page", id: "123" });
