@@ -18,7 +18,7 @@ export async function POST(request) {
         { status: 400 }
       );
     }
-    const limitError = await checkLimits(request, auth.user, "relight", 10, true);
+    const limitError = await checkLimits(request, auth.user, "relight", 10, true, "enhance");
     if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
 
     const result = await relightProductImage({

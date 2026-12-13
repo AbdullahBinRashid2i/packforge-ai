@@ -19,7 +19,7 @@ export async function POST(request) {
     if (sizeError) return NextResponse.json({ error: sizeError.error }, { status: sizeError.status });
     const auth = await requireApiUser(request);
     if (auth.error) return NextResponse.json({ error: auth.error }, { status: auth.status });
-    const limitError = await checkLimits(request, auth.user, "poster", 8, true);
+    const limitError = await checkLimits(request, auth.user, "poster", 8, true, "post");
     if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
 
     const body = await request.json();
