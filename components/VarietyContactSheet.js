@@ -50,7 +50,7 @@ const SAMPLE_MOCK_PLAN = {
   topFlapText: "TASTE THE CRAFT",
 };
 
-const STYLES = ["Premium", "Festive", "Modern", "Minimal", "Kids"];
+const STYLES = ["Premium", "Festive", "Modern", "Minimal", "Kids", "Vintage", "Organic", "Pop", "Fresh"];
 
 // Render the full Tuck-Top die-cut box from a chosen front card on a StaticCanvas
 async function renderFullBoxPreview(card) {
@@ -508,7 +508,7 @@ export default function VarietyContactSheet() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {["Mixed", "Premium", "Festive", "Modern", "Minimal", "Kids"].map((st) => (
+            {["Mixed", ...STYLES].map((st) => (
               <button
                 key={st}
                 type="button"

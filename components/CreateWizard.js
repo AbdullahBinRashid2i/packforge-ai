@@ -24,6 +24,10 @@ const AI_STYLES = [
   { id: "Minimal", hint: "Calm, lots of space" },
   { id: "Kids", hint: "Fun, playful" },
   { id: "Premium", hint: "Elegant, luxury" },
+  { id: "Vintage", hint: "Retro, heritage label" },
+  { id: "Organic", hint: "Natural, earthy" },
+  { id: "Pop", hint: "Loud colour, huge type" },
+  { id: "Fresh", hint: "Bright, juicy, airy" },
 ];
 const STEPS = [
   { id: 0, label: "Pack", hint: "Shape and size" },

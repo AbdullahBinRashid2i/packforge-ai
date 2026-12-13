@@ -41,7 +41,7 @@ const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
 });
 
 const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
-const AI_STYLES = ["Modern", "Festive", "Minimal", "Kids", "Premium"];
+const AI_STYLES = ["Modern", "Festive", "Minimal", "Kids", "Premium", "Vintage", "Organic", "Pop", "Fresh"];
 
 export default function EditorWorkspace() {
   const router = useRouter();

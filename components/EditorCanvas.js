@@ -20,6 +20,7 @@ import { SIDE_REGISTRY } from "../lib/layouts/sides";
 import { BACK_REGISTRY, drawTopFlap } from "../lib/layouts/back";
 import { proofFabricObject } from "../lib/printColor";
 import { chooseLayoutSpec } from "../lib/layouts/chooseLayoutSpec";
+import { paletteForTone } from "../lib/palettes";
 import { applyLightingFiltersToImage } from "../lib/layouts/lighting";
 import { createPatternLayer } from "../lib/patterns";
 import { applySceneLighting, getSceneLighting } from "../lib/sceneLighting";
@@ -676,7 +677,8 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       if (!canvas || !designPack) return;
       const assets = userAssets || lastUserAssetsRef.current || {};
       const { backgroundUrl, heroUrl, logoUrl, plan } = designPack;
-      const colors = plan?.colors || {};
+      // The front option's colour tone (rich / deep / light) colours the whole box
+      const colors = paletteForTone(plan?.colors || {}, designPack.layoutSpec?.tone) || {};
       const pairing = getFontPairing(plan?.fontPairing, plan?.style || "Modern");
 
       // Wait for Google Fonts so Fabric renders the real display/script/serif fonts
