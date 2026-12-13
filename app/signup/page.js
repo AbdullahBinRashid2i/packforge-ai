@@ -47,7 +47,7 @@ export default function SignupPage() {
     <AuthShell title="Create your account" subtitle="Free. Save and reopen every packaging design.">
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <Field id="signup-email" label="Email" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-          <Field id="signup-password" label="Password" hint="Use at least 6 characters." required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          <Field id="signup-password" label="Password" hint="Use at least 8 characters." required minLength={8} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
           {message && <StatusMessage tone={success ? "success" : "error"}>{message}</StatusMessage>}
           <Button type="submit" disabled={busy} className="pf-cta w-full !bg-transparent">{busy ? "Creating…" : "Create account"}</Button>
         </form>
