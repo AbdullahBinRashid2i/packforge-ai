@@ -43,6 +43,7 @@ export default function EditModeOverlay({
   onAddText,
   onAddLogo,
   onAddProduct,
+  onNutrition,
   onBoxLighting,
   getBoxLighting,
   getSceneLighting,
@@ -270,6 +271,11 @@ export default function EditModeOverlay({
         {onAddProduct && (
           <button type="button" onClick={onAddProduct} className="pf-tool" title="Add your product photo: remove background, match the box light, try other angles" aria-label="Add product photo">
             <Icon name="image" size={16} /> <span className="hidden md:inline">Product</span>
+          </button>
+        )}
+        {onNutrition && (
+          <button type="button" onClick={onNutrition} className="pf-tool" title="Add or edit the nutrition label" aria-label="Nutrition label">
+            <Icon name="label" size={16} /> <span className="hidden md:inline">Nutrition</span>
           </button>
         )}
         {onBoxLighting && (

@@ -14,6 +14,8 @@ import { describeSize } from "../lib/dielines/boxTypes";
 import BoxSizeDesigner, { buildLocalDieCut, checkBoxSize } from "./BoxSizeDesigner";
 import Box3D from "./Box3D";
 import SiteHeader from "./site/SiteHeader";
+import NutritionLabelForm from "./NutritionLabelForm";
+import { defaultNutrition, NUTRITION_FORMATS } from "../lib/nutritionLabel";
 
 const AI_STYLES = [
   { id: "Modern", hint: "Clean, bold type" },
@@ -26,6 +28,7 @@ const STEPS = [
   { id: 0, label: "Pack", hint: "Shape and size" },
   { id: 1, label: "Brand", hint: "Logo and photo" },
   { id: 2, label: "Describe", hint: "Words, style, colour" },
+  { id: 3, label: "Nutrition", hint: "Optional label" },
 ];
 const PROMPT_IDEAS = [
   "Golden butter biscuits for a family bakery",
@@ -69,6 +72,8 @@ export default function CreateWizard() {
   const [useMagicPrompt, setUseMagicPrompt] = useState(true);
   const [errorMsg, setErrorMsg] = useState(null);
   const [step, setStep] = useState(0);
+  // Optional nutrition label: null = none (skipped)
+  const [nutrition, setNutrition] = useState(null);
   const [promptError, setPromptError] = useState(false);
   const [previewH, setPreviewH] = useState(440);
   useEffect(() => {
@@ -201,7 +206,8 @@ export default function CreateWizard() {
     }
   };
 
-  const handleStartGenerate = (e) => {
+  // nutritionData lets "Skip" send no label without waiting for a state update
+  const handleStartGenerate = (e, nutritionData = nutrition) => {
     e.preventDefault();
     if (!prompt.trim()) {
       setStep(2);
@@ -222,6 +228,7 @@ export default function CreateWizard() {
           logoDataUrl,
           productDataUrl,
           lighting: lightingPreset,
+          nutrition: nutritionData,
         })
       );
       router.push("/editor?from=create");
@@ -234,7 +241,7 @@ export default function CreateWizard() {
     colorChoice === "auto" ? "Auto (AI picks)" : PALETTES.find((p) => p.id === colorChoice)?.label || colorChoice;
   const colorDot = colorChoice === "auto" ? null : PALETTES.find((p) => p.id === colorChoice)?.colors;
   const shapeTitle = (baseShape?.name || "").replace(" (real die-cut)", "");
-  const canNext = step < 2;
+  const canNext = step < 3;
 
   return (
     <div className="min-h-screen flex flex-col bg-bg text-ink">
@@ -640,6 +647,48 @@ export default function CreateWizard() {
               </div>
             )}
 
+            {step === 3 && (
+              <div key="s3" className="pf-step-in space-y-6">
+                <div>
+                  <h2 className="text-xl font-bold">Make a nutrition label for your design?</h2>
+                  <p className="mt-1 text-sm text-ink/60">
+                    It is added to your final design. Just trying PackForge? Skip it. You can add or edit it later in the editor&apos;s Nutrition tab.
+                  </p>
+                </div>
+                {!nutrition ? (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <button
+                      type="button"
+                      onClick={() => setNutrition(defaultNutrition())}
+                      className="pf-option rounded-2xl p-5 text-left"
+                    >
+                      <span className="block text-base font-bold">Yes, add a nutrition label</span>
+                      <span className="mt-1 block text-sm text-ink/60">Pick a label type, enter the facts, choose the look.</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => handleStartGenerate(e, null)}
+                      className="pf-option rounded-2xl p-5 text-left"
+                    >
+                      <span className="block text-base font-bold">Skip, design without it</span>
+                      <span className="mt-1 block text-sm text-ink/60">Goes straight to your design.</span>
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <NutritionLabelForm value={nutrition} onChange={setNutrition} showPlace={false} />
+                    <button
+                      type="button"
+                      onClick={() => setNutrition(null)}
+                      className="text-sm font-semibold text-ink/60 hover:text-primary cursor-pointer"
+                    >
+                      Don&apos;t add a label
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
             {/* Step buttons */}
             <div className="mt-8 flex items-center justify-between gap-3 border-t border-primary/10 pt-6">
               {step > 0 ? (
@@ -653,8 +702,10 @@ export default function CreateWizard() {
               ) : (
                 <span />
               )}
+              {/* Separate keys: React must not turn the clicked Next button into the submit button mid-click (that submits the form) */}
               {canNext ? (
                 <button
+                  key="next"
                   type="button"
                   onClick={() => setStep((s) => s + 1)}
                   className="inline-flex min-h-12 items-center gap-2 rounded-full bg-ink px-7 text-sm font-bold text-white hover:bg-ink/85 cursor-pointer"
@@ -662,7 +713,7 @@ export default function CreateWizard() {
                   {step === 1 && !logoDataUrl && !productDataUrl ? "Skip" : "Next"} →
                 </button>
               ) : (
-                <button type="submit" className="pf-cta inline-flex min-h-12 items-center gap-2 rounded-full px-8 text-base font-bold cursor-pointer">
+                <button key="submit" type="submit" className="pf-cta inline-flex min-h-12 items-center gap-2 rounded-full px-8 text-base font-bold cursor-pointer">
                   <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z" /></svg>
                   {baseShape?.group === "label" ? "Design my label" : baseShape?.group === "pouch" ? "Design my pouch" : "Design my box"}
                 </button>
@@ -705,6 +756,10 @@ export default function CreateWizard() {
               <dt className="text-ink/55">Logo / photo</dt>
               <dd className="text-right font-semibold">
                 {[logoDataUrl && "Logo", productDataUrl && "Photo"].filter(Boolean).join(" + ") || "AI makes them"}
+              </dd>
+              <dt className="text-ink/55">Nutrition label</dt>
+              <dd className="text-right font-semibold">
+                {nutrition ? NUTRITION_FORMATS.find((f) => f.id === nutrition.format)?.label : "None"}
               </dd>
               <dt className="text-ink/55">Description</dt>
               <dd className="truncate text-right font-semibold" title={prompt}>{prompt.trim() || "Not written yet"}</dd>

@@ -21,6 +21,7 @@ const paths = {
     </>
   ),
   sparkle: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z" />,
+  label: <path d="M6 3.5h12v17H6zM8.5 7h7M8.5 10.5h7M8.5 13.5h4.5M8.5 16.5h7" />,
   grid: <path d="M4 9h16M4 15h16M9 4v16M15 4v16" />,
   texture: (
     <>
