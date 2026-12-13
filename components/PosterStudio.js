@@ -23,7 +23,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ModalShell from "./ui/ModalShell";
 import VoiceButton from "./ui/VoiceButton";
-import FacebookPost from "./FacebookPost";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { getModelForShape, getSvgTextForShape } from "../lib/dielines/boxModel";
 import { getBoxType } from "../lib/dielines/boxTypes";
@@ -33,6 +32,7 @@ import { POSTER_STYLES, planPoster, mix } from "../lib/poster/posterStyles";
 import { computePlacement, lightForProduct, drawPoster, drawGuide, loadPosterFonts, describeLight } from "../lib/poster/renderPoster";
 import { makeSeed } from "../lib/random";
 import { captionFromPoster } from "../lib/poster/caption";
+import { readImageAsDataUrl } from "../lib/uploads";
 
 const ANGLES = [
   { id: "front", label: "Front", yaw: 0, pitch: 4 },
@@ -125,6 +125,7 @@ export default function PosterStudio({
   defaultStyle = "Premium",
   plan = null, // AI design plan (product name, brand, colours) when there is one
   projectName = "",
+  onUseInPost, // saves the project with this poster and opens the Post page; false when saving failed
 }) {
   const [styleId, setStyleId] = useState(POSTER_STYLES.some((s) => s.id === defaultStyle) ? defaultStyle : "Premium");
   const [sizeId, setSizeId] = useState("portrait");
@@ -531,6 +532,18 @@ export default function PosterStudio({
     return blob;
   };
 
+  const sendToPost = async () => {
+    setExporting(true);
+    setNote(null);
+    try {
+      const image = await readImageAsDataUrl(await posterJpeg());
+      if (!(await onUseInPost({ image, caption: result.caption }))) setNote("The project could not be saved, so the poster is not in Post yet. Check that you are logged in and that your account has room for another design.");
+    } catch (err) {
+      setNote(err.message);
+    }
+    setExporting(false);
+  };
+
   // Preview size on screen
   const fit = Math.min((stage.w - 32) / PW, (stage.h - 110) / PH, 1.4);
   const cssW = Math.max(120, Math.round(PW * fit));
@@ -726,7 +739,13 @@ export default function PosterStudio({
               <p className="text-[11px] text-ink/50 mt-1">No prompt needed: the AI uses the style you picked, and your box exactly as set up in the layout. Press again for another look. Real AI posters take about 30 to 90 seconds.</p>
             </section>
 
-            <FacebookPost getImage={posterJpeg} posterKey={result?.seed} draft={result?.caption} ready={canDownload && !busy} />
+            <section>
+              <h3 className="text-xs font-bold uppercase tracking-wide text-ink/60 mb-2">6. Post it</h3>
+              <button type="button" onClick={sendToPost} disabled={!canDownload || busy || exporting} className="w-full py-2.5 rounded-full bg-primary text-white text-sm font-bold disabled:opacity-60 cursor-pointer">
+                Use in Post
+              </button>
+              <p className="text-[11px] text-ink/50 mt-1">Saves your project with this poster and opens the Post page. Nothing is posted yet.</p>
+            </section>
 
             {lightText && (
               <p className="text-[11px] rounded-xl border border-primary/10 px-3 py-2 text-ink/70">

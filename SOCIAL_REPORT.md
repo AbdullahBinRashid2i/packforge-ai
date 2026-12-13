@@ -1,6 +1,6 @@
 # Post to Facebook Page: report (2026-12-13)
 
-The Poster studio has a new section, "6. Post to Facebook": caption box, "Post to Facebook Page", a confirm step, and "Test connection". It stays hidden until the server has both settings below and the user is logged in.
+Posting has its own page, `/post` ("Post" in the top bar): pick a saved project, check the caption, then "Post now" or "Schedule post", each with a confirm step. "Use in Post" in the Poster studio saves the poster with its project. Without both settings below, the page says that Facebook is not connected. The tests below were run when posting was still inside the Poster studio.
 
 ## Settings (server only)
 

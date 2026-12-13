@@ -13,6 +13,7 @@ const LINKS = [
   { href: "/", label: "Home" },
   { href: "/create", label: "Create" },
   { href: "/editor", label: "Editor" },
+  { href: "/post", label: "Post" },
 ];
 
 export default function SiteHeader({ dark = false }) {

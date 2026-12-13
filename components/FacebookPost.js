@@ -1,8 +1,8 @@
 "use client";
 
-// "Post to Facebook Page" part of the Poster studio. Shows nothing unless the
-// server has the Page settings. Posts or schedules only after a second "Yes" click.
-import { useEffect, useRef, useState } from "react";
+// Caption, "Post now" and "Schedule" on the Post page.
+// Posts or schedules only after a second "Yes" click.
+import { useEffect, useState } from "react";
 import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
 
 const API = "/api/social/facebook";
@@ -26,13 +26,12 @@ async function callApi(path, init) {
 // A Date as the local "YYYY-MM-DDTHH:MM" that a datetime-local input uses
 const localInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
-// getImage: returns the finished poster as a JPEG Blob. posterKey: changes with the poster.
-// draft: a caption made from the words on this poster; the user can change it.
+// getImage: returns the picture as a JPEG Blob. posterKey: the picked project.
+// draft: the first caption for this project; the user can change it.
 export default function FacebookPost({ getImage, posterKey, draft = "", ready }) {
-  const [configured, setConfigured] = useState(false);
+  const [configured, setConfigured] = useState(null); // null while checking
   const [subscribed, setSubscribed] = useState(false);
   const [caption, setCaption] = useState("");
-  const lastDraft = useRef("");
   const [phase, setPhase] = useState("idle"); // idle | confirm | confirm-schedule | posting | posted | scheduled
   const [postUrl, setPostUrl] = useState("");
   const [error, setError] = useState("");
@@ -46,7 +45,7 @@ export default function FacebookPost({ getImage, posterKey, draft = "", ready })
     callApi(API).then((d) => {
       setConfigured(d.configured === true);
       setSubscribed(d.subscribed === true);
-    }).catch(() => {});
+    }).catch((err) => setError(err.message));
     loadQueue();
   }, []);
 
@@ -55,24 +54,20 @@ export default function FacebookPost({ getImage, posterKey, draft = "", ready })
     if (data) setQueue(data);
   }
 
-  // A new poster brings its own caption, but never replaces one the user typed
+  // Another project brings its own caption and needs its own confirm
   useEffect(() => {
-    const previous = lastDraft.current;
-    lastDraft.current = draft;
-    setCaption((c) => (!c.trim() || c === previous ? draft : c));
-  }, [posterKey, draft]);
-
-  // A new or changed poster needs its own confirm
-  useEffect(() => {
+    setCaption(draft);
     setPhase((p) => (p === "posting" ? p : "idle"));
     setError("");
-  }, [posterKey, ready]);
+  }, [posterKey, draft]);
 
-  if (!configured) return null;
+  if (!configured) {
+    return <p className="text-[13px] text-ink/60" role="status">{error || (configured === null ? "Checking Facebook…" : "Facebook is not connected to this website yet.")}</p>;
+  }
   if (!subscribed) {
     return (
       <section>
-        <h3 className="text-xs font-bold uppercase tracking-wide text-ink/60 mb-2">6. Post to Facebook</h3>
+        <h2 className="mb-3 font-bold">3. What to say</h2>
         <p className="text-[13px] text-ink/60">Posting and scheduling are for Premium and Pro accounts.</p>
       </section>
     );
@@ -116,7 +111,7 @@ export default function FacebookPost({ getImage, posterKey, draft = "", ready })
 
   return (
     <section>
-      <h3 className="text-xs font-bold uppercase tracking-wide text-ink/60 mb-2">6. Post to Facebook</h3>
+      <h2 className="mb-3 font-bold">3. What to say</h2>
       <textarea
         value={caption}
         onChange={(e) => setCaption(e.target.value)}
@@ -140,7 +135,7 @@ export default function FacebookPost({ getImage, posterKey, draft = "", ready })
       ) : (
         <>
           <button type="button" onClick={() => setPhase("confirm")} disabled={!ready || phase === "posting"} className="w-full mt-2 py-2.5 rounded-full bg-primary text-white text-sm font-bold disabled:opacity-60 cursor-pointer">
-            {phase === "posting" ? "Sending…" : "Post to Facebook Page"}
+            {phase === "posting" ? "Sending…" : "Post now"}
           </button>
           <div className="mt-3 rounded-xl border border-primary/15 p-3 space-y-2">
             <p className="text-[13px] font-semibold text-primary">Or schedule it</p>
@@ -164,7 +159,7 @@ export default function FacebookPost({ getImage, posterKey, draft = "", ready })
           </div>
         </>
       )}
-      {!ready && <p className="text-[11px] text-ink/50 mt-1">Generate the poster first.</p>}
+      {!ready && <p className="text-[11px] text-ink/50 mt-1">Wait for the picture, or pick a project that has one.</p>}
       <button type="button" onClick={test} disabled={testing} className={`${quiet} w-full mt-2`}>
         {testing ? "Testing…" : "Test connection"}
       </button>

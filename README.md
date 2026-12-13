@@ -35,6 +35,7 @@ Create the database tables by running [`supabase/schema.sql`](supabase/schema.sq
 | `/create` | Guided setup: box shape and size, logo, product photo, description |
 | `/editor` | The designer: AI Designer panel and full-screen Edit Mode |
 | `/projects` | Your saved designs (open, rename, delete, search) |
+| `/post` | Pick a saved project, check the caption, then post it to the Facebook Page or schedule it |
 | `/login`, `/signup` | Email/password and Google login |
 
 ## What each folder does

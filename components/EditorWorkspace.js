@@ -3,6 +3,7 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import LayersPanel from "./LayersPanel";
 import ShapeThumb from "./ui/ShapeThumb";
 import PreviewModal from "./PreviewModal";
@@ -40,6 +41,7 @@ const MAX_LOGO_BYTES = 2 * 1024 * 1024; // 2 MB
 const AI_STYLES = ["Modern", "Festive", "Minimal", "Kids", "Premium"];
 
 export default function EditorWorkspace() {
+  const router = useRouter();
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
 
@@ -130,6 +132,7 @@ export default function EditorWorkspace() {
   const [projectLoadFailed, setProjectLoadFailed] = useState(false);
   const loadingProjectRef = useRef(false);
   const pendingProjectRef = useRef(null);
+  const savedPosterRef = useRef(null); // { image, caption } for the Post page, saved with the project
 
   // After a saved project finishes loading, the canvas reports history changes.
   // Those are not user edits, so mark the design as saved once they settle.
@@ -144,6 +147,7 @@ export default function EditorWorkspace() {
   const applyLoadedProject = useCallback((project) => {
     const snapshot = project?.canvas_json?.fabric || project?.canvas_json;
     if (!snapshot) return false;
+    savedPosterRef.current = project.canvas_json.poster || null;
 
     if (project?.canvas_json?.projectJson && canvasRef.current?.loadProjectJSON) {
       setProjectName(project.name || "Untitled Box");
@@ -239,6 +243,7 @@ export default function EditorWorkspace() {
         flatDimensions,
         bgColor,
         ...(projectJson ? { projectJson } : {}),
+        ...(savedPosterRef.current ? { poster: savedPosterRef.current } : {}),
       },
       thumbnail:
         canvasRef.current?.getThumbnailDataUrl?.() ||
@@ -258,6 +263,7 @@ export default function EditorWorkspace() {
     setSavedProjectId(data.id);
     setDirty(false);
     setStatusMsg("Project saved just now");
+    return data.id;
   };
 
   const handleLogout = async () => {
@@ -360,6 +366,13 @@ export default function EditorWorkspace() {
   const handleOpenPoster = () => {
     setPosterFaces(canvasRef.current?.getBoxFaces?.(900) || null);
     setPosterOpen(true);
+  };
+
+  const handleUseInPost = async (poster) => {
+    savedPosterRef.current = poster;
+    const id = await handleSaveProject();
+    if (id) router.push(`/post?project=${id}`);
+    return Boolean(id);
   };
 
   const isEdit = workspaceMode === "edit";
@@ -1781,6 +1794,7 @@ export default function EditorWorkspace() {
           defaultStyle={aiStyle}
           plan={aiDesignPack?.plan || null}
           projectName={projectName}
+          onUseInPost={handleUseInPost}
         />
       )}
 
