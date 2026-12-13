@@ -893,7 +893,7 @@ export default function EditorWorkspace() {
       <header className="sticky top-0 z-30 w-full border-b border-primary/10 bg-white/85 backdrop-blur-xl px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <Link href="/" aria-label="PackForge AI home" className="flex items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus">
-            <LogoMark className="h-8 w-8" />
+            <LogoMark />
             <span className="hidden md:inline text-base font-extrabold tracking-tight text-ink">PackForge</span>
           </Link>
           <span className="hidden md:inline h-6 w-px bg-primary/15" aria-hidden="true" />
