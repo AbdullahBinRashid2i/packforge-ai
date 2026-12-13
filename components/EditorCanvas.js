@@ -2741,6 +2741,16 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       if (active) canvas.setActiveObject(active);
       canvas.requestRenderAll();
 
+      // Words the customer can read on the front, top to bottom (for the poster caption)
+      const words = (o) => (o.getObjects ? o.getObjects().flatMap(words) : typeof o.text === "string" ? [o.text] : []);
+      const frontText = canvas
+        .getObjects()
+        .filter((o) => o.visible && o.opacity > 0.3)
+        .map((o) => ({ c: o.getCenterPoint(), found: words(o) }))
+        .filter(({ c, found }) => found.length && Math.abs(c.x - rects.front.cx) < rects.front.width / 2 && c.y > rects.front.top && c.y < rects.front.top + rects.front.height)
+        .sort((a, b) => a.c.y - b.c.y)
+        .flatMap(({ found }) => found);
+
       // Proportions of the box, from the panel sizes (front = length x height)
       const length = rects.front.width;
       const height = rects.front.height;
@@ -2767,6 +2777,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         topFlipped: Boolean(lidOnBack),
         color: boxBgColorRef.current || "#FFFFFF",
         sheetUrl,
+        frontText,
       };
     },
 

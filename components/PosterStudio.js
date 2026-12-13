@@ -32,6 +32,7 @@ import { POSTER_SIZES, resolvePosterSize, posterShape } from "../lib/poster/post
 import { POSTER_STYLES, planPoster, mix } from "../lib/poster/posterStyles";
 import { computePlacement, lightForProduct, drawPoster, drawGuide, loadPosterFonts, describeLight } from "../lib/poster/renderPoster";
 import { makeSeed } from "../lib/random";
+import { captionFromPoster } from "../lib/poster/caption";
 
 const ANGLES = [
   { id: "front", label: "Front", yaw: 0, pitch: 4 },
@@ -118,7 +119,7 @@ async function colorsFromImage(url) {
 
 export default function PosterStudio({
   onClose,
-  faces, // from EditorCanvas.getBoxFaces(): sheetUrl, images, dims, mm
+  faces, // from EditorCanvas.getBoxFaces(): sheetUrl, images, dims, mm, frontText
   shape = null,
   boxType = null,
   defaultStyle = "Premium",
@@ -450,10 +451,10 @@ export default function PosterStudio({
         c.width = PW;
         c.height = PH;
         await renderAt(c, PW, PH, "poster");
-        setResult({ url: c.toDataURL("image/png"), mode: "mock", key: settingsKey, seed: newSeed });
+        setResult({ url: c.toDataURL("image/png"), mode: "mock", key: settingsKey, seed: newSeed, caption: captionFromPoster(spec.text, faces?.frontText) });
         setNote("Sample mode: no AI key is set, so this is a stand-in poster drawn by the app. Add OPENAI_API_KEY (or GEMINI_API_KEY) and USE_MOCK_AI=false in .env.local to get the real AI poster.");
       } else {
-        setResult({ url: data.imageUrl, mode: "real", provider: data.provider, key: settingsKey, seed: newSeed });
+        setResult({ url: data.imageUrl, mode: "real", provider: data.provider, key: settingsKey, seed: newSeed, caption: captionFromPoster(nextSpec.text, faces?.frontText) });
       }
       setStageView("poster");
     } catch (err) {
@@ -725,7 +726,7 @@ export default function PosterStudio({
               <p className="text-[11px] text-ink/50 mt-1">No prompt needed: the AI uses the style you picked, and your box exactly as set up in the layout. Press again for another look. Real AI posters take about 30 to 90 seconds.</p>
             </section>
 
-            <FacebookPost getImage={posterJpeg} posterKey={result?.seed} ready={canDownload && !busy} />
+            <FacebookPost getImage={posterJpeg} posterKey={result?.seed} draft={result?.caption} ready={canDownload && !busy} />
 
             {lightText && (
               <p className="text-[11px] rounded-xl border border-primary/10 px-3 py-2 text-ink/70">

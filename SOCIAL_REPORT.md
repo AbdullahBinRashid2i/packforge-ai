@@ -32,6 +32,7 @@ Run the route checks again with `node scripts/test-facebook.mjs`. They post noth
 | No auto-post | PASS | Nothing sent after Generate, after the first click, or after Cancel. One post after "Yes, post" |
 | Login required, also with `SKIP_API_AUTH=true` in production | PASS | Route script |
 | 5 posts per hour per user | PASS | Route script |
+| Caption box fills with the words on the poster and the front of the pack | PASS | `node scripts/test-caption.mjs`, and in the browser with a sample design. A caption the user typed is kept |
 | Production build | PASS | `npm run build` |
 
 ## Known limits

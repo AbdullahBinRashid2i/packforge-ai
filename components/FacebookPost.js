@@ -2,7 +2,7 @@
 
 // "Post to Facebook Page" part of the Poster studio. Shows nothing unless the
 // server has the Page settings. Posts or schedules only after a second "Yes" click.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabase/browser";
 
 const API = "/api/social/facebook";
@@ -27,10 +27,12 @@ async function callApi(path, init) {
 const localInput = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 // getImage: returns the finished poster as a JPEG Blob. posterKey: changes with the poster.
-export default function FacebookPost({ getImage, posterKey, ready }) {
+// draft: a caption made from the words on this poster; the user can change it.
+export default function FacebookPost({ getImage, posterKey, draft = "", ready }) {
   const [configured, setConfigured] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
   const [caption, setCaption] = useState("");
+  const lastDraft = useRef("");
   const [phase, setPhase] = useState("idle"); // idle | confirm | confirm-schedule | posting | posted | scheduled
   const [postUrl, setPostUrl] = useState("");
   const [error, setError] = useState("");
@@ -52,6 +54,13 @@ export default function FacebookPost({ getImage, posterKey, ready }) {
     const { data } = (await getSupabaseBrowserClient()?.from("scheduled_posts").select("id,caption,post_at").gt("post_at", new Date().toISOString()).order("post_at")) || {};
     if (data) setQueue(data);
   }
+
+  // A new poster brings its own caption, but never replaces one the user typed
+  useEffect(() => {
+    const previous = lastDraft.current;
+    lastDraft.current = draft;
+    setCaption((c) => (!c.trim() || c === previous ? draft : c));
+  }, [posterKey, draft]);
 
   // A new or changed poster needs its own confirm
   useEffect(() => {
@@ -112,7 +121,7 @@ export default function FacebookPost({ getImage, posterKey, ready }) {
         value={caption}
         onChange={(e) => setCaption(e.target.value)}
         disabled={phase === "posting"}
-        rows={3}
+        rows={6}
         maxLength={2000}
         aria-label="Facebook caption"
         placeholder="Write a caption for your post"
