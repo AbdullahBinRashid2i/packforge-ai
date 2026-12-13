@@ -154,7 +154,7 @@ export default function ImageDropZone({
       {children}
       {dragging && (
         <div
-          className={`pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-dashed border-primary bg-[#F4F1FF]/95 text-xs font-bold text-primary backdrop-blur-[1px] ${overlayClassName}`}
+          className={`pointer-events-none absolute inset-0 z-20 flex items-center justify-center border-2 border-dashed border-primary bg-panel/95 text-xs font-bold text-primary backdrop-blur-[1px] ${overlayClassName}`}
         >
           {dropLabel}
         </div>
