@@ -36,7 +36,7 @@ Run the route checks again with `node scripts/test-facebook.mjs`. They post noth
 
 ## Known limits
 
-- **Any logged-in user can post to this one Page.** Sign-up is open on the live site, so remove the two settings after the demo or limit who may post.
+- **Any user with a running paid plan can post to this one Page.** Free users cannot, and the server checks it (`lib/security/subscription.js`).
 - The hourly limit is kept in server memory. On Vercel a restart resets it, and each server copy counts separately.
 - The new texts are in English only.
 - Posting is by click only. There is no schedule and no customer's own Page yet.

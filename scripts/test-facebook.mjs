@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 
 registerHooks({
   resolve(spec, ctx, next) {
-    if (spec === "next/server" || spec.endsWith("lib/security/request")) spec += ".js";
+    if (spec === "next/server" || /lib\/security\/(request|subscription)$/.test(spec)) spec += ".js";
     return next(spec, ctx);
   },
 });
@@ -20,12 +20,32 @@ Object.assign(process.env, {
   META_PAGE_ACCESS_TOKEN: TOKEN,
 });
 
+const soon = new Date(Date.now() + 86_400_000).toISOString();
+const past = new Date(Date.now() - 86_400_000).toISOString();
+const paid = { plan: "paid", status: "active", current_period_end: soon };
+const rows = {
+  free: { plan: "free", status: "active", current_period_end: null },
+  freeWithDate: { plan: "free", status: "active", current_period_end: soon },
+  ended: { ...paid, current_period_end: past },
+  noEnd: { ...paid, current_period_end: null },
+  canceled: { ...paid, status: "canceled" },
+  late: { ...paid, status: "past_due" },
+};
+const plan = (user) => {
+  if (user === "dbDown") return Response.json({ code: "PGRST205", message: "no table" }, { status: 404 });
+  return Response.json(user === "noRow" ? [] : [rows[user] || paid]);
+};
+
 const realFetch = globalThis.fetch;
 let meta; // how the fake Meta answers
 let calls = [];
 globalThis.fetch = async (url, init) => {
   if (String(url).includes("supabase.co")) {
     const user = new Headers(init.headers).get("authorization").slice(7);
+    if (String(url).includes("/rest/v1/subscriptions")) {
+      assert.ok(String(url).includes(`user_id=eq.${user}`));
+      return plan(user);
+    }
     return Response.json({ id: user, aud: "authenticated" });
   }
   calls.push({ url: String(url), init });
@@ -69,6 +89,17 @@ const tests = {
     process.env.META_PAGE_ID = "123";
     assert.equal((await run(GET, { user: "a" })).configured, true);
     assert.equal(calls.length, 0);
+  },
+  "only a running paid plan may post or test, and nothing reaches Facebook": async () => {
+    meta = posts;
+    for (const user of ["free", "freeWithDate", "ended", "noEnd", "canceled", "late", "noRow"]) {
+      assert.equal((await run(GET, { user })).subscribed, false, user);
+      assert.equal((await run(GET, { user, query: "?test=1" })).status, 403, user);
+      assert.equal((await run(POST, { user })).status, 403, user);
+    }
+    assert.equal((await run(POST, { user: "dbDown" })).status, 503);
+    assert.equal(calls.length, 0);
+    assert.equal((await run(GET, { user: "a" })).subscribed, true);
   },
   "test connection shows the Page name (fake Meta)": async () => {
     meta = () => Response.json({ name: "Demo Page", id: "123" });

@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { rateLimit, rejectOversizedRequest, requireApiUser, safeText } from "../../../../lib/security/request";
+import { requireSubscriber } from "../../../../lib/security/subscription";
 
 // Posts a finished poster to ONE Facebook Page (the Page in META_PAGE_ID).
-// GET          -> { configured } so the Poster Maker can hide the button
+// Only subscribed users may post or test (checked here, not in the browser).
+// GET          -> { configured, subscribed } so the Poster Maker can hide the button
 // GET ?test=1  -> { name } of the Page, to check the token before a demo
 // POST         -> form data: image (JPEG) + caption, returns { postId, url }
 // The token only travels from this server to Meta, in a header, so it is
@@ -67,9 +69,11 @@ export async function GET(request) {
   const auth = await requireApiUser(request);
   if (auth.error) return reply("Please log in to post to Facebook.", auth.status);
   const meta = settings();
-  if (!new URL(request.url).searchParams.has("test")) return NextResponse.json({ configured: Boolean(meta) });
+  const notPaid = meta && (await requireSubscriber(request, auth.user));
+  if (!new URL(request.url).searchParams.has("test")) return NextResponse.json({ configured: Boolean(meta), subscribed: Boolean(meta) && !notPaid });
 
   if (!meta) return reply("Facebook posting is not set up.", 503);
+  if (notPaid) return reply(notPaid.error, notPaid.status);
   const limited = rateLimit(request, "facebook-test", 10);
   if (limited) return reply(limited.error, limited.status);
   const { data, error } = await callMeta(`${meta.pageId}?fields=name`, meta.token);
@@ -84,6 +88,8 @@ export async function POST(request) {
   if (auth.error) return reply("Please log in to post to Facebook.", auth.status);
   const meta = settings();
   if (!meta) return reply("Facebook posting is not set up.", 503);
+  const notPaid = await requireSubscriber(request, auth.user);
+  if (notPaid) return reply(notPaid.error, notPaid.status);
 
   const form = await request.formData().catch(() => null);
   const image = form?.get("image");

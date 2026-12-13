@@ -25,7 +25,7 @@ The app works with no keys at all: AI and die-cut calls fall back to built-in sa
 | `USE_MOCK_AI=false` + `OPENAI_API_KEY` (or `GEMINI_API_KEY`) | Real AI artwork |
 | `USE_MOCK_DIECUT=false` + `DIECUT_API_KEY` | Real die-cut templates API |
 
-Create the database table with [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL editor. Run `npm run build` before pushing to check that everything compiles.
+Create the database tables by running [`supabase/schema.sql`](supabase/schema.sql) in the Supabase SQL editor. Run `npm run build` before pushing to check that everything compiles.
 
 ## Pages
 
@@ -60,6 +60,7 @@ Create the database table with [`supabase/schema.sql`](supabase/schema.sql) in t
 - API keys are only read on the server and are never sent to the browser.
 - AI and die-cut routes need a logged-in user, check input size, and are rate limited.
 - Supabase Row Level Security means a user can only read, change or delete their own projects.
+- Every new user gets a `free` row in `subscriptions`. Users can read their plan but not change it. Facebook posting checks the plan on the server.
 - Uploads accept PNG, JPG or SVG only, up to 2 MB for logos and 3 MB for product photos.
 - Each browser can make up to 10 AI generations per hour.
 

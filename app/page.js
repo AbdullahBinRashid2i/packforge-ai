@@ -1,6 +1,7 @@
 import Link from "next/link";
 import SiteHeader from "../components/site/SiteHeader";
 import SiteFooter from "../components/site/SiteFooter";
+import StartLink from "../components/site/StartLink";
 import HeroBox from "../components/HeroBox";
 import { BOX_SHAPES } from "../lib/boxShapes";
 
@@ -51,10 +52,10 @@ export default function HomePage() {
               See it fold in 3D, then download a print-ready PDF.
             </p>
             <div className="pf-fade-up pf-delay-3 mt-9 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center lg:justify-start">
-              <Link href="/create" className="pf-cta inline-flex min-h-13 items-center justify-center gap-2 rounded-full px-8 py-3.5 text-base font-bold">
+              <StartLink className="pf-cta inline-flex min-h-13 items-center justify-center gap-2 rounded-full px-8 py-3.5 text-base font-bold">
                 Start designing free
                 <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-              </Link>
+              </StartLink>
               <Link href="/editor" className="inline-flex min-h-13 items-center justify-center rounded-full border border-white/20 px-7 py-3.5 text-base font-semibold text-white/90 transition hover:bg-white/10">
                 Open blank editor
               </Link>
@@ -145,9 +146,9 @@ export default function HomePage() {
           <div className="pf-night relative overflow-hidden rounded-[32px] px-8 py-14 text-center sm:px-16">
             <h2 className="text-3xl font-extrabold text-white sm:text-4xl">Your next box is one sentence away.</h2>
             <p className="mx-auto mt-4 max-w-lg text-white/70">No design skills needed. Try it now, no account required.</p>
-            <Link href="/create" className="pf-cta mt-8 inline-flex min-h-12 items-center rounded-full px-8 py-3 text-base font-bold">
+            <StartLink className="pf-cta mt-8 inline-flex min-h-12 items-center rounded-full px-8 py-3 text-base font-bold">
               Start designing
-            </Link>
+            </StartLink>
           </div>
         </section>
       </main>

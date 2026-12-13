@@ -26,6 +26,7 @@ async function callApi(path, init) {
 // getImage: returns the finished poster as a JPEG Blob. posterKey: changes with the poster.
 export default function FacebookPost({ getImage, posterKey, ready }) {
   const [configured, setConfigured] = useState(false);
+  const [subscribed, setSubscribed] = useState(false);
   const [caption, setCaption] = useState("");
   const [phase, setPhase] = useState("idle"); // idle | confirm | posting | posted
   const [postUrl, setPostUrl] = useState("");
@@ -34,7 +35,10 @@ export default function FacebookPost({ getImage, posterKey, ready }) {
   const [pageName, setPageName] = useState("");
 
   useEffect(() => {
-    callApi(API).then((d) => setConfigured(d.configured === true)).catch(() => {});
+    callApi(API).then((d) => {
+      setConfigured(d.configured === true);
+      setSubscribed(d.subscribed === true);
+    }).catch(() => {});
   }, []);
 
   // A new or changed poster needs its own confirm
@@ -44,6 +48,14 @@ export default function FacebookPost({ getImage, posterKey, ready }) {
   }, [posterKey, ready]);
 
   if (!configured) return null;
+  if (!subscribed) {
+    return (
+      <section>
+        <h3 className="text-xs font-bold uppercase tracking-wide text-ink/60 mb-2">6. Post to Facebook</h3>
+        <p className="text-[13px] text-ink/60">Posting to Facebook is only for subscribed users.</p>
+      </section>
+    );
+  }
 
   const post = async () => {
     setPhase("posting");
