@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { getSupabaseBrowserClient } from "../../lib/supabase/browser";
 import Logo from "./Logo";
+import LanguageSwitcher from "../i18n/LanguageSwitcher";
 
 const LINKS = [
   { href: "/", label: "Home" },
@@ -63,6 +64,7 @@ export default function SiteHeader({ dark = false }) {
         </nav>
 
         <div className="flex items-center gap-2">
+          <LanguageSwitcher dark={dark} />
           {user ? (
             <button
               type="button"
@@ -111,7 +113,7 @@ export default function SiteHeader({ dark = false }) {
               </Link>
             ))}
             {user ? (
-              <button type="button" onClick={logout} className={`${linkCls(false)} text-left cursor-pointer`}>Log out</button>
+              <button type="button" onClick={logout} className={`${linkCls(false)} text-start cursor-pointer`}>Log out</button>
             ) : (
               <>
                 <Link href="/login" className={linkCls(pathname === "/login")}>Log in</Link>

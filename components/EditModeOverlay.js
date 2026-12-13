@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Box3D from "./Box3D";
 import Icon from "./ui/Icons";
+import VoiceButton from "./ui/VoiceButton";
 import LightingControls from "./LightingControls";
 
 // Box lighting choices (drawn in EditorCanvas.setBoxLighting)
@@ -417,6 +418,7 @@ export default function EditModeOverlay({
                 maxLength={120}
                 className="flex-1 min-w-0 rounded-[10px] border border-primary/20 bg-white px-2.5 py-1.5 text-xs text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary"
               />
+              <VoiceButton size="sm" tipSide="top" value={vectorPrompt} maxLength={120} onText={setVectorPrompt} />
               <button
                 type="submit"
                 disabled={vectorLoading}

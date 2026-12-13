@@ -14,8 +14,13 @@ import {
   Amiri,
   Reem_Kufi,
   Lalezar,
+  Noto_Sans_Arabic,
+  Noto_Nastaliq_Urdu,
+  Noto_Sans_Devanagari,
 } from "next/font/google";
 import "./globals.css";
+import LanguageProvider from "../components/i18n/LanguageProvider";
+import EditorLanguageButton from "../components/i18n/EditorLanguageButton";
 
 // App UI fonts
 const poppins = Poppins({
@@ -73,6 +78,15 @@ const amiri = Amiri({ subsets: ["arabic", "latin"], weight: ["400", "700"], vari
 const reemKufi = Reem_Kufi({ subsets: ["arabic", "latin"], weight: ["400", "600", "700"], variable: "--font-reem-kufi", preload: false });
 const lalezar = Lalezar({ subsets: ["arabic", "latin"], weight: ["400"], variable: "--font-lalezar", preload: false });
 
+// Screen fonts for the translated app (only downloaded when that language is on)
+const notoArabic = Noto_Sans_Arabic({ subsets: ["arabic"], weight: ["400", "500", "600", "700", "800"], variable: "--font-ui-arabic", preload: false, adjustFontFallback: false });
+const notoUrdu = Noto_Nastaliq_Urdu({ subsets: ["arabic"], weight: ["400", "700"], variable: "--font-ui-urdu", preload: false, adjustFontFallback: false });
+const notoDevanagari = Noto_Sans_Devanagari({ subsets: ["devanagari"], weight: ["400", "500", "600", "700", "800"], variable: "--font-ui-devanagari", preload: false, adjustFontFallback: false });
+
+// Runs before the page shows: puts back the saved language's lang and
+// direction, so Arabic and Urdu pages do not flash left-to-right first.
+const languageBootScript = `try{var l=localStorage.getItem("pf-lang");if(l){document.documentElement.lang=l;document.documentElement.dir=(l==="ar"||l==="ur")?"rtl":"ltr";}}catch(e){}`;
+
 export const metadata = {
   title: "PackForge AI",
   description: "Design print-ready packaging in minutes",
@@ -99,12 +113,21 @@ export default function RootLayout({ children }) {
     amiri.variable,
     reemKufi.variable,
     lalezar.variable,
+    notoArabic.variable,
+    notoUrdu.variable,
+    notoDevanagari.variable,
   ].join(" ");
 
   return (
-    <html lang="en" className={fontClasses}>
+    <html lang="en" dir="ltr" className={fontClasses} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: languageBootScript }} />
+      </head>
       <body className="min-h-screen bg-bg text-ink antialiased">
-        {children}
+        <LanguageProvider>
+          {children}
+          <EditorLanguageButton />
+        </LanguageProvider>
       </body>
     </html>
   );

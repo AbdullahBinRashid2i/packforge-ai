@@ -13,6 +13,7 @@ import EditModeOverlay from "./EditModeOverlay";
 import ProductPhotoStudio from "./ProductPhotoStudio";
 import PosterStudio from "./PosterStudio";
 import ImageDropZone, { useImageTake, useImagePasteTarget } from "./ui/ImageDropZone";
+import VoiceButton from "./ui/VoiceButton";
 import { LogoMark } from "./site/Logo";
 import { PALETTES } from "../lib/palettes";
 import { getFontPairing } from "../lib/fonts";
@@ -1131,14 +1132,17 @@ export default function EditorWorkspace() {
               automatically.
             </p>
 
-            <textarea
-              rows={3}
-              maxLength={400}
-              value={aiPrompt}
-              onChange={(e) => setAiPrompt(e.target.value)}
-              placeholder="Describe your product box (e.g. Golden butter biscuit box for Mama's Bakery with chocolate chips)"
-              className="w-full rounded-[12px] border border-primary/20 bg-white px-3 py-2 text-xs text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary resize-none"
-            />
+            <div className="relative">
+              <textarea
+                rows={3}
+                maxLength={400}
+                value={aiPrompt}
+                onChange={(e) => setAiPrompt(e.target.value)}
+                placeholder="Describe your product box (e.g. Golden butter biscuit box for Mama's Bakery with chocolate chips)"
+                className="block w-full rounded-[12px] border border-primary/20 bg-white pl-3 pr-10 py-2 text-xs text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary resize-none"
+              />
+              <VoiceButton size="sm" value={aiPrompt} maxLength={400} onText={setAiPrompt} className="absolute bottom-1.5 right-1.5" />
+            </div>
 
             {/* Optional Logo & Product Upload right inside AI Designer */}
             <div className="grid grid-cols-2 gap-2">
@@ -1249,12 +1253,15 @@ export default function EditorWorkspace() {
 
               {showEnhancedPrompt && enhancedPrompt && (
                 <div className="space-y-1.5 pt-1 border-t border-primary/10">
-                  <textarea
-                    rows={3}
-                    value={enhancedPrompt}
-                    onChange={(e) => setEnhancedPrompt(e.target.value)}
-                    className="w-full rounded-lg border border-primary/20 bg-bg px-2 py-1.5 text-[11px] text-ink resize-none focus:outline-none focus:border-primary"
-                  />
+                  <div className="relative">
+                    <textarea
+                      rows={3}
+                      value={enhancedPrompt}
+                      onChange={(e) => setEnhancedPrompt(e.target.value)}
+                      className="block w-full rounded-lg border border-primary/20 bg-bg pl-2 pr-10 py-1.5 text-[11px] text-ink resize-none focus:outline-none focus:border-primary"
+                    />
+                    <VoiceButton size="sm" value={enhancedPrompt} onText={setEnhancedPrompt} className="absolute bottom-1.5 right-1.5" />
+                  </div>
                   <button
                     type="button"
                     disabled={aiLoading}
@@ -1408,6 +1415,7 @@ export default function EditorWorkspace() {
                   maxLength={120}
                   className="flex-1 min-w-0 rounded-[10px] border border-primary/20 bg-white px-2.5 py-1.5 text-xs text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary"
                 />
+                <VoiceButton size="sm" value={vectorPrompt} maxLength={120} onText={setVectorPrompt} />
                 <button
                   type="button"
                   disabled={vectorLoading}
@@ -1824,6 +1832,7 @@ export default function EditorWorkspace() {
           canvasRef.current?.exportVectorSVG(includeDieCut, forPdf)
         }
         onGetDieCutSvg={() => canvasRef.current?.exportDieCutVectorSVG()}
+        onGetDesignColors={() => canvasRef.current?.getDesignColors?.() || []}
         onRunPreflight={() => canvasRef.current?.runPreflight()}
         onSelectIssueLayer={(layerId) => {
           setExportOpen(false);

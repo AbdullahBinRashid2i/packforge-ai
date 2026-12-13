@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { screenToCmyk } from "../lib/printColor";
 import {
   GRADIENT_PRESETS,
   BLEND_MODES,
@@ -192,7 +193,7 @@ export default function StyleControls({ item, onApplyStyle }) {
                 className="w-9 h-8 rounded cursor-pointer border border-primary/20"
                 aria-label="Fill color"
               />
-              <span className="text-[11px] text-ink/60 font-mono">{solid.hex}</span>
+              <span className="text-[11px] text-ink/60 font-mono" title={`Screen ${solid.hex}`}>{cmykLabel(solid.hex)}</span>
             </div>
           ) : (
             <>
@@ -448,4 +449,12 @@ export default function StyleControls({ item, onApplyStyle }) {
       )}
     </div>
   );
+}
+
+// "#E05A2B" -> "C2 M77 Y92 K6": the ink this colour prints with
+function cmykLabel(hex) {
+  const n = parseInt(String(hex).slice(1, 7), 16);
+  if (Number.isNaN(n)) return hex;
+  const [c, m, y, k] = screenToCmyk((n >> 16) & 255, (n >> 8) & 255, n & 255).map((v) => Math.round(v * 100));
+  return `C${c} M${m} Y${y} K${k}`;
 }

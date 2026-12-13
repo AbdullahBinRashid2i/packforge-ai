@@ -271,3 +271,40 @@ h1, h2, h3, h4 {
   stroke-width: 1px;
   stroke: var(--color-primary);
 }
+
+/* ---- Languages ----
+   Screen fonts for languages that Plus Jakarta Sans cannot draw.
+   Elements with their own inline font (font previews) keep it, and the
+   design canvas is never touched. */
+html[lang="ar"] body,
+html[lang="ar"] body *:not(svg *) {
+  font-family: var(--font-ui-arabic), var(--font-jakarta), system-ui, sans-serif;
+}
+html[lang="ur"] body,
+html[lang="ur"] body *:not(svg *) {
+  font-family: var(--font-ui-urdu), var(--font-ui-arabic), var(--font-jakarta), system-ui, sans-serif;
+}
+/* Nastaliq letters are tall: give lines more room so nothing is cut off. */
+html[lang="ur"] body { line-height: 1.9; }
+html[lang="ur"] :is(h1, h2, h3) { line-height: 1.7; }
+html[lang="hi"] body,
+html[lang="hi"] body *:not(svg *) {
+  font-family: var(--font-ui-devanagari), var(--font-jakarta), system-ui, sans-serif;
+}
+/* Never translate the language names in the menu into another font. */
+[translate="no"] [lang="ur"] { font-family: var(--font-ui-urdu), var(--font-ui-arabic), sans-serif; }
+[translate="no"] [lang="ar"] { font-family: var(--font-ui-arabic), sans-serif; }
+[translate="no"] [lang="hi"] { font-family: var(--font-ui-devanagari), sans-serif; }
+
+/* Right-to-left: the page mirrors, but the design canvas and number
+   inputs stay left-to-right so the artwork, rulers and sizes read the same. */
+html[dir="rtl"] .canvas-container,
+html[dir="rtl"] canvas,
+html[dir="rtl"] input[type="number"] {
+  direction: ltr;
+}
+
+/* Arrow icons point the other way in right-to-left languages. */
+html[dir="rtl"] svg:has(> path[d="M5 12h14M13 6l6 6-6 6"]) {
+  transform: scaleX(-1);
+}

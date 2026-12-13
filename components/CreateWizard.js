@@ -6,6 +6,7 @@ import ShapeThumb from "./ui/ShapeThumb";
 import Link from "next/link";
 import StatusMessage from "./ui/StatusMessage";
 import ImageDropZone, { useImageTake } from "./ui/ImageDropZone";
+import VoiceButton from "./ui/VoiceButton";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { PALETTES } from "../lib/palettes";
 import { BOX_SHAPES, SHAPE_GROUPS, getShapesInGroup } from "../lib/boxShapes";
@@ -514,6 +515,7 @@ export default function CreateWizard() {
                 <div>
                   <label htmlFor="create-prompt" className="text-xl font-bold">Describe your product</label>
                   <p className="mt-1 text-sm text-ink/60">One or two lines is enough. Say what it is, who it is for and the feeling you want.</p>
+                  <div className="relative mt-4">
                   <textarea
                     id="create-prompt"
                     rows={4}
@@ -526,10 +528,20 @@ export default function CreateWizard() {
                     aria-invalid={promptError}
                     aria-describedby={promptError ? "prompt-error" : undefined}
                     placeholder="e.g. Golden butter biscuit box for Mama's Bakery with chocolate chips"
-                    className={`mt-4 w-full resize-none rounded-2xl border bg-white px-4 py-3.5 text-base text-ink placeholder:text-ink/40 focus:outline-none focus:ring-4 ${
+                    className={`block w-full resize-none rounded-2xl border bg-white pl-4 pr-14 py-3.5 text-base text-ink placeholder:text-ink/40 focus:outline-none focus:ring-4 ${
                       promptError ? "border-error focus:ring-error/15" : "border-primary/20 focus:border-primary focus:ring-primary/10"
                     }`}
                   />
+                  <VoiceButton
+                    value={prompt}
+                    maxLength={400}
+                    onText={(t) => {
+                      setPrompt(t);
+                      if (t.trim()) setPromptError(false);
+                    }}
+                    className="absolute bottom-3 right-3"
+                  />
+                  </div>
                   <div className="mt-1.5 flex items-start justify-between gap-3">
                     {promptError ? (
                       <p id="prompt-error" role="alert" className="text-sm font-medium text-error">Please write a short description first.</p>

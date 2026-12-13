@@ -22,6 +22,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ModalShell from "./ui/ModalShell";
+import VoiceButton from "./ui/VoiceButton";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { getModelForShape, getSvgTextForShape } from "../lib/dielines/boxModel";
 import { getBoxType } from "../lib/dielines/boxTypes";
@@ -682,14 +683,17 @@ export default function PosterStudio({
 
             <section>
               <h3 className="text-xs font-bold uppercase tracking-wide text-ink/60 mb-2">5. Describe it (optional)</h3>
-              <textarea
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                rows={3}
-                maxLength={400}
-                placeholder={'e.g. dark gold Eid poster, 30% off, headline "Taste of Gold"'}
-                className="w-full rounded-xl border border-primary/15 px-3 py-2 text-[13px] focus:outline-none focus:border-primary"
-              />
+              <div className="relative">
+                <textarea
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  rows={3}
+                  maxLength={400}
+                  placeholder={'e.g. dark gold Eid poster, 30% off, headline "Taste of Gold"'}
+                  className="block w-full rounded-xl border border-primary/15 pl-3 pr-12 py-2 text-[13px] focus:outline-none focus:border-primary"
+                />
+                <VoiceButton size="sm" value={prompt} maxLength={400} onText={setPrompt} className="absolute bottom-2 right-2" />
+              </div>
               <button type="button" onClick={generate} disabled={busy} className="pf-cta w-full mt-2 py-2.5 rounded-full text-sm font-bold cursor-pointer">
                 {busy ? "The AI is painting your poster…" : result ? "Generate a new poster" : "Generate poster"}
               </button>

@@ -4,6 +4,17 @@ import { useState, useEffect, useCallback } from "react";
 import { jsPDF } from "jspdf";
 import { svg2pdf } from "svg2pdf.js";
 import ModalShell from "./ui/ModalShell";
+import {
+  useCmykColors,
+  useCmykImages,
+  prepareCmykImages,
+  addCmykImage,
+  finishCmykPdf,
+  downloadBytes,
+  parseCssColor,
+  cmykPercent,
+  toHex,
+} from "../lib/export/cmyk";
 
 const CANVAS_W = 800;
 const CANVAS_H = 600;
@@ -85,13 +96,38 @@ function getTrueScaleLayout(dieCutSvg, flatWidthMm) {
   };
 }
 
-// Export modal: Hybrid 300 DPI PDF (default), Experimental Full Vector PDF, SVG, or 3x PNG
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Could not read the artwork image."));
+    img.src = src;
+  });
+}
+
+// The design's main colours with their CMYK ink values (shown in the modal)
+function toPrintSwatches(colors) {
+  const seen = new Set();
+  const out = [];
+  (colors || []).forEach((c) => {
+    const rgb = parseCssColor(c);
+    if (!rgb || rgb.a === 0) return;
+    const hex = toHex(rgb);
+    if (seen.has(hex)) return;
+    seen.add(hex);
+    out.push({ hex, cmyk: cmykPercent(rgb) });
+  });
+  return out.slice(0, 6);
+}
+
+// Export modal: Print PDF in CMYK (default), Full Vector PDF in CMYK, SVG, or 3x PNG
 export default function ExportModal({
   isOpen,
   onClose,
   onGetExportDataUrl,
   onGetExportSvg,
   onGetDieCutSvg,
+  onGetDesignColors,
   onRunPreflight,
   onSelectIssueLayer,
   flatDimensions,
@@ -102,6 +138,8 @@ export default function ExportModal({
   const [exporting, setExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [preflight, setPreflight] = useState(null);
+  const [colorReport, setColorReport] = useState(null);
+  const [swatches, setSwatches] = useState([]);
 
   const runCheck = useCallback(() => {
     if (!onRunPreflight) return;
@@ -113,8 +151,10 @@ export default function ExportModal({
   useEffect(() => {
     if (isOpen) {
       runCheck();
+      setColorReport(null);
+      setSwatches(toPrintSwatches(onGetDesignColors?.()));
     }
-  }, [isOpen, runCheck]);
+  }, [isOpen, runCheck, onGetDesignColors]);
 
   if (!isOpen) return null;
 
@@ -159,6 +199,7 @@ export default function ExportModal({
       setErrorMsg("Could not prepare the artwork image. Please try again.");
       return false;
     }
+    const artworkImage = await loadImage(artworkDataUrl);
 
     const pageW = trueScale ? trueScale.pageW : pdfWidth;
     const pageH = trueScale ? trueScale.pageH : pdfHeight;
@@ -172,12 +213,15 @@ export default function ExportModal({
 
     pdf.setProperties({
       title: projectName || "PackForge AI Design",
-      subject: "Draft file. A print shop must check it before printing.",
+      subject: "CMYK print draft. A print shop must check it before printing.",
+      keywords: "CMYK, DeviceCMYK, print",
       creator: "PackForge AI",
     });
+    // Every colour this PDF writes is CMYK (printing inks), not RGB (screen)
+    useCmykColors(pdf);
 
     const { drawW, drawH, offsetX, offsetY } = trueScale || getPdfPlacement();
-    pdf.addImage(artworkDataUrl, "PNG", offsetX, offsetY, drawW, drawH);
+    addCmykImage(pdf, artworkImage, offsetX, offsetY, drawW, drawH);
 
     if (includeDieCut) {
       if (dieCutSvg) {
@@ -193,12 +237,14 @@ export default function ExportModal({
       }
     }
 
-    pdf.save(`${getSafeName()}.pdf`);
+    const { bytes, report } = finishCmykPdf(pdf);
+    downloadBytes(bytes, `${getSafeName()}-print-cmyk.pdf`);
+    setColorReport(report);
     return true;
   };
 
   const handleExperimentalVectorPdf = async () => {
-    const svgText = onGetExportSvg?.(includeDieCut, true);
+    const svgText = await onGetExportSvg?.(includeDieCut, true);
     if (!svgText) {
       setErrorMsg("Could not prepare the vector PDF. Please try again.");
       return false;
@@ -207,6 +253,7 @@ export default function ExportModal({
     const parser = new DOMParser();
     const doc = parser.parseFromString(svgText, "image/svg+xml");
     const svgEl = doc.documentElement;
+    const cmykReady = await prepareCmykImages(svgEl);
 
     const trueScale = getTrueScaleLayout(onGetDieCutSvg?.(), pdfWidth);
     const pageW = trueScale ? trueScale.pageW : pdfWidth;
@@ -221,9 +268,12 @@ export default function ExportModal({
 
     pdf.setProperties({
       title: projectName || "PackForge AI Design",
-      subject: "Draft file. A print shop must check it before printing.",
+      subject: "CMYK print draft. A print shop must check it before printing.",
+      keywords: "CMYK, DeviceCMYK, print",
       creator: "PackForge AI",
     });
+    useCmykColors(pdf);
+    useCmykImages(pdf, cmykReady);
 
     const { drawW, drawH, offsetX, offsetY } = trueScale || getPdfPlacement();
     await svg2pdf(svgEl, pdf, {
@@ -233,7 +283,9 @@ export default function ExportModal({
       height: drawH,
     });
 
-    pdf.save(`${getSafeName()}-vector-exp.pdf`);
+    const { bytes, report } = finishCmykPdf(pdf);
+    downloadBytes(bytes, `${getSafeName()}-vector-cmyk.pdf`);
+    setColorReport(report);
     return true;
   };
 
@@ -260,7 +312,7 @@ export default function ExportModal({
         link.click();
         document.body.removeChild(link);
       } else if (format === "svg") {
-        const svgText = onGetExportSvg?.(includeDieCut, false);
+        const svgText = await onGetExportSvg?.(includeDieCut, false);
         if (!svgText) {
           setErrorMsg("Could not prepare the SVG file. Please try again.");
           return;
@@ -275,11 +327,12 @@ export default function ExportModal({
         document.body.removeChild(link);
         URL.revokeObjectURL(url);
       } else if (useExperimentalVector) {
-        const ok = await handleExperimentalVectorPdf();
-        if (!ok) return;
+        await handleExperimentalVectorPdf();
+        // stay open so the colour check (CMYK proof) can be read
+        return;
       } else {
-        const ok = await handleHybridPdf();
-        if (!ok) return;
+        await handleHybridPdf();
+        return;
       }
 
       onClose();
@@ -292,7 +345,7 @@ export default function ExportModal({
   };
 
   return (
-    <ModalShell onClose={onClose} labelledBy="export-title" busy={exporting} panelClassName="w-full max-w-md">
+    <ModalShell onClose={onClose} labelledBy="export-title" busy={exporting} panelClassName="w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[12px]">
       <div className="bg-bg rounded-[12px] max-w-md w-full shadow-xl border border-primary/15 overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-white border-b border-primary/10 flex items-center justify-between">
@@ -323,7 +376,7 @@ export default function ExportModal({
                     : "bg-white text-ink border-primary/15 hover:border-primary"
                 }`}
               >
-                PDF
+                PDF (CMYK)
               </button>
               <button
                 type="button"
@@ -354,11 +407,70 @@ export default function ExportModal({
             {format === "png"
               ? "Exports a crisp 2400 × 1800 px high-resolution PNG image."
               : format === "svg"
-              ? "Editable SVG export. Note: Google Fonts (Poppins, Inter, Playfair, etc.) must be installed on your computer to open it with the exact same look."
-              : `Hybrid PDF: ${dpiInfo.realDpi} DPI artwork${
+              ? "Vector SVG. Text is saved as shapes, so it looks the same on every computer. SVG files can only hold screen colours (RGB): for printing, use the PDF."
+              : `Print PDF: ${dpiInfo.realDpi} DPI artwork${
                   dpiInfo.capped ? " (capped at 8000px)" : ""
-                } + sharp vector die-cut lines on top.`}
+                } in CMYK + sharp vector die-cut lines on top.`}
           </div>
+
+          {format === "pdf" && (
+            <div className="bg-white rounded-[12px] p-3 border border-primary/15 space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-extrabold tracking-wide" data-no-translate translate="no">
+                  <span className="w-2 h-2 rounded-full" style={{ background: "#00AEEF" }} />
+                  <span className="w-2 h-2 rounded-full" style={{ background: "#EC008C" }} />
+                  <span className="w-2 h-2 rounded-full" style={{ background: "#FFF200" }} />
+                  <span className="w-2 h-2 rounded-full" style={{ background: "#231F20" }} />
+                  <span className="ml-1 text-ink">CMYK</span>
+                </span>
+                <span className="text-sm font-semibold text-ink">Print colours: CMYK, not RGB</span>
+              </div>
+              <p className="text-[11px] text-ink/70 leading-snug">
+                Screens make colour from light (RGB). Printers use 4 inks: Cyan, Magenta, Yellow and Black (CMYK). This PDF is saved in CMYK, ready for a print shop.
+              </p>
+              {swatches.length > 0 && (
+                <div className="space-y-1">
+                  <div className="grid grid-cols-[18px_1fr_auto] gap-x-2 text-[10px] font-semibold text-ink/55">
+                    <span />
+                    <span>Screen (RGB)</span>
+                    <span>Print ink (CMYK %)</span>
+                  </div>
+                  {swatches.map((sw) => (
+                    <div key={sw.hex} className="grid grid-cols-[18px_1fr_auto] items-center gap-x-2 text-[11px]">
+                      <span className="w-[18px] h-[18px] rounded border border-ink/15" style={{ background: sw.hex }} />
+                      <span className="font-mono text-ink/70" translate="no">{sw.hex}</span>
+                      <span className="font-mono text-ink" translate="no">
+                        C {sw.cmyk[0]} · M {sw.cmyk[1]} · Y {sw.cmyk[2]} · K {sw.cmyk[3]}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {colorReport && (
+            <div
+              className={`rounded-[12px] px-3 py-2.5 text-xs border ${
+                colorReport.isCmyk
+                  ? "bg-success/10 border-success/30 text-ink"
+                  : "bg-accent/15 border-accent/30 text-ink"
+              }`}
+            >
+              <div className="font-semibold mb-1">
+                {colorReport.isCmyk
+                  ? "Downloaded. Colour check: the PDF is CMYK."
+                  : "Downloaded. Colour check: some parts are still RGB."}
+              </div>
+              <div className="text-[11px] text-ink/75 space-y-0.5">
+                <div>Pictures in CMYK: {colorReport.cmykImages}. In RGB: {colorReport.rgbImages}.</div>
+                <div>Colour fills and lines in CMYK: {colorReport.cmykColorOps}. In RGB: {colorReport.rgbColorOps}.</div>
+                {colorReport.cmykGradients + colorReport.rgbGradients > 0 && (
+                  <div>Gradients in CMYK: {colorReport.cmykGradients}. In RGB: {colorReport.rgbGradients}.</div>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* Include die-cut lines switch */}
           <label className="flex items-center justify-between bg-white rounded-[12px] p-3 border border-primary/15 cursor-pointer">
@@ -489,6 +601,8 @@ export default function ExportModal({
             )}
             {exporting
               ? "Preparing file..."
+              : format === "pdf"
+              ? "Download print PDF (CMYK)"
               : `Download ${format.toUpperCase()}`}
           </button>
 
@@ -500,10 +614,10 @@ export default function ExportModal({
                 onClick={() => handleDownload(true)}
                 className="w-full py-2 rounded-[12px] bg-white border border-primary/20 text-primary text-xs font-semibold hover:bg-panel transition cursor-pointer disabled:opacity-60"
               >
-                Full vector PDF (experimental)
+                Full vector PDF, CMYK (experimental)
               </button>
               <p className="text-[10px] text-ink/60 text-center">
-                Experimental: custom fonts, glows, and text gradients may flatten in full vector PDF.
+                Text is saved as shapes with your fonts. Glows, shadows and blend effects may look flatter.
               </p>
             </div>
           )}

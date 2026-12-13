@@ -18,6 +18,7 @@ import { mulberry32 } from "../lib/random";
 import { FRONT_REGISTRY } from "../lib/layouts/front";
 import { SIDE_REGISTRY } from "../lib/layouts/sides";
 import { BACK_REGISTRY, drawTopFlap } from "../lib/layouts/back";
+import { proofFabricObject } from "../lib/printColor";
 import { chooseLayoutSpec } from "../lib/layouts/chooseLayoutSpec";
 import { applyLightingFiltersToImage } from "../lib/layouts/lighting";
 import { createPatternLayer } from "../lib/patterns";
@@ -38,6 +39,7 @@ import {
   loadCanvasFonts,
   getPanelSafeRect,
 } from "../lib/layouts/helpers";
+import { prepareTextOutlines, withOutlinedText } from "../lib/export/outlineText";
 
 const CANVAS_WIDTH = 800;
 const CANVAS_HEIGHT = 600;
@@ -839,15 +841,7 @@ const EditorCanvas = forwardRef(function EditorCanvas(
         const pat = createPatternLayer(patternId, panel, palette, rng);
         if (pat) canvas.add(pat);
       }
-      if (topFlap) {
-        const flapGlow = createPanelCenterGlow(
-          topFlap,
-          palette,
-          await createDieCutClipPath(),
-          0.18
-        );
-        if (flapGlow) canvas.add(flapGlow);
-      }
+      // Top flap: no centre glow (its rectangle edge showed on the short lid); drawTopFlap adds soft light
 
       // Dispatch Front, Sides, Back, and Top Flap to the layout registries
       const frontDraw =
@@ -1185,6 +1179,14 @@ const EditorCanvas = forwardRef(function EditorCanvas(
     });
 
     fabricRef.current = canvas;
+
+    // Design in CMYK: before each draw, every colour and picture on the board
+    // is kept to what ink can print (lib/printColor.js), so screen = print.
+    canvas.on("before:render", () => {
+      canvas.getObjects().forEach((o) => {
+        if (!o.isDieCut && !o.isGuide) proofFabricObject(o);
+      });
+    });
 
     // Sharp drawing on high-DPI screens (canvas size = on-screen size)
     canvas.getRetinaScaling = () =>
@@ -1817,20 +1819,30 @@ const EditorCanvas = forwardRef(function EditorCanvas(
 
       try {
         const img = await fabric.FabricImage.fromURL(dataUrl);
-        // Scale down large logos so they fit comfortably on the box
-        const maxLogoSize = 180;
-        const scale = Math.min(
-          maxLogoSize / (img.width || maxLogoSize),
-          maxLogoSize / (img.height || maxLogoSize),
-          1
-        );
-
-        img.scale(scale);
+        // Start in the middle of the FRONT panel, about a third of its width,
+        // so the logo never lies across a fold line.
+        const meta = dieCutMetaRef.current;
+        const p = meta?.panels?.front;
+        let at = { x: CANVAS_WIDTH / 2, y: CANVAS_HEIGHT / 2 };
+        let maxW = 180;
+        let maxH = 180;
+        if (p) {
+          const u = meta.unitScale || 1;
+          const vx = meta.panels.viewBox?.minX || 0;
+          const vy = meta.panels.viewBox?.minY || 0;
+          at = {
+            x: CANVAS_WIDTH / 2 + ((p.x + p.width / 2 - vx) * u - meta.svgCenterX) * meta.scale,
+            y: CANVAS_HEIGHT / 2 + ((p.y + p.height / 2 - vy) * u - meta.svgCenterY) * meta.scale,
+          };
+          maxW = p.width * u * meta.scale * 0.35;
+          maxH = p.height * u * meta.scale * 0.35;
+        }
+        img.scale(Math.min(maxW / (img.width || maxW), maxH / (img.height || maxH)));
         img.set({
           id: makeId(),
           layerName: `Logo: ${fileName.slice(0, 18)}`,
-          left: CANVAS_WIDTH / 2,
-          top: CANVAS_HEIGHT / 2,
+          left: at.x,
+          top: at.y,
           originX: "center",
           originY: "center",
           clipPath: await createDieCutClipPath(),
@@ -2878,9 +2890,17 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       return dataUrl;
     },
 
-    exportVectorSVG(includeDieCut = true, forPdf = false) {
+    // Vector export. Text is turned into outlines (shapes) with the real font
+    // files, so the SVG/PDF looks exactly like the editor on any computer,
+    // even one without these fonts. (Before, the file only named the fonts,
+    // so other computers swapped in Times and the text moved and spilled.)
+    async exportVectorSVG(includeDieCut = true, forPdf = false) {
       const canvas = fabricRef.current;
       if (!canvas) return null;
+      const outlineInfo = await prepareTextOutlines(canvas);
+      if (outlineInfo.missing.length) {
+        console.warn("[export] fonts not found, kept as live text:", outlineInfo.missing);
+      }
 
       const savedVpt = [...canvas.viewportTransform];
       const prevBg = canvas.backgroundColor;
@@ -2898,11 +2918,13 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       }
 
       canvas.renderAll();
-      let svgText = canvas.toSVG({
-        width: CANVAS_WIDTH,
-        height: CANVAS_HEIGHT,
-        viewBox: ARTBOARD,
-      });
+      let { result: svgText } = withOutlinedText(() =>
+        canvas.toSVG({
+          width: CANVAS_WIDTH,
+          height: CANVAS_HEIGHT,
+          viewBox: ARTBOARD,
+        })
+      );
 
       // Restore canvas state
       dieCuts.forEach((obj, idx) => obj.set("visible", prevVis[idx]));
@@ -2912,7 +2934,8 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       canvas.renderAll();
 
       if (forPdf && svgText) {
-        // Map Next.js hashed font-family strings to crisp built-in PDF vector fonts for svg2pdf.js
+        // Only text that could not be outlined is left: map its Next.js hashed
+        // font names to built-in PDF fonts so svg2pdf.js can still write it
         const mapPdfFont = (rawFont) => {
           if (/georgia|times/i.test(rawFont)) return "Times";
           if (/courier/i.test(rawFont)) return "Courier";
@@ -2924,6 +2947,38 @@ const EditorCanvas = forwardRef(function EditorCanvas(
       }
 
       return svgText;
+    },
+
+    // Solid colours used in the artwork (for the CMYK print colour list)
+    getDesignColors() {
+      const canvas = fabricRef.current;
+      if (!canvas) return [];
+      const area = new Map();
+      const add = (color, weight) => {
+        if (typeof color !== "string") return;
+        const key = color.trim().toLowerCase();
+        if (!key || key === "transparent" || key === "none") return;
+        area.set(key, (area.get(key) || 0) + weight);
+      };
+      const walk = (objs) => {
+        objs.forEach((obj) => {
+          if (!obj.visible || obj.isDieCut || obj.isGuide) return;
+          if (typeof obj.getObjects === "function" && !(obj instanceof fabric.FabricText)) {
+            walk(obj.getObjects());
+            return;
+          }
+          const size = Math.max(1, obj.getScaledWidth() * obj.getScaledHeight());
+          add(obj.fill, obj instanceof fabric.FabricText ? size * 4 : size);
+          if (obj.stroke && obj.strokeWidth) add(obj.stroke, size * 0.1);
+          if (obj.fill && obj.fill.colorStops) {
+            obj.fill.colorStops.forEach((stop) => add(stop.color, size / obj.fill.colorStops.length));
+          }
+        });
+      };
+      walk(canvas.getObjects());
+      return Array.from(area.entries())
+        .sort((a, b) => b[1] - a[1])
+        .map(([color]) => color);
     },
 
     // Export ONLY the die-cut vector lines (no artwork, no text, no background) for hybrid PDF
