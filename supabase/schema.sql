@@ -258,3 +258,7 @@ revoke execute on function public.create_free_plan(), public.check_design_limit(
   public.my_plan(), public.use_ai() from public, anon, authenticated;
 revoke execute on function public.is_facebook_owner() from public, anon;
 grant execute on function public.my_plan(), public.use_ai(), public.is_facebook_owner() to authenticated;
+
+-- 8. AI credits (Free 5 in total, Premium and Pro monthly) ------------------------
+-- Run supabase/credits.sql after this file. It replaces my_plan() and use_ai()
+-- above with credit-based versions.
