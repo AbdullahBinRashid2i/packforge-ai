@@ -13,7 +13,7 @@ registerHooks({
 const TOKEN = "fake-token-for-tests";
 Object.assign(process.env, {
   NODE_ENV: "production",
-  SKIP_API_AUTH: "true", // must be ignored in production
+  SKIP_API_AUTH: "true", // an old debug switch that must do nothing
   NEXT_PUBLIC_SUPABASE_URL: "https://fake.supabase.co",
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "fake",
   META_PAGE_ID: "123",
@@ -104,7 +104,7 @@ const tests = {
     assert.deepEqual([await limitsOf("a", "t2"), await limitsOf("a", "t2"), await limitsOf("a", "t2")], [undefined, undefined, 429]);
     assert.deepEqual([await limitsOf("admin", "t3"), await limitsOf("admin", "t3"), await limitsOf("admin", "t3")], [undefined, undefined, undefined]);
   },
-  "login required, SKIP_API_AUTH ignored in production": async () => {
+  "login required, the old SKIP_API_AUTH switch does nothing": async () => {
     meta = posts;
     assert.equal((await run(GET)).status, 401);
     assert.equal((await run(POST)).status, 401);
