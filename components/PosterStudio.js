@@ -23,6 +23,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ModalShell from "./ui/ModalShell";
 import VoiceButton from "./ui/VoiceButton";
+import FacebookPost from "./FacebookPost";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { getModelForShape, getSvgTextForShape } from "../lib/dielines/boxModel";
 import { getBoxType } from "../lib/dielines/boxTypes";
@@ -505,6 +506,30 @@ export default function PosterStudio({
     setExporting(false);
   };
 
+  // The finished poster as a JPEG small enough to upload
+  const posterJpeg = async () => {
+    const failed = "Could not prepare the poster. Generate it again and retry.";
+    const img = await loadImage(result.url).catch(() => { throw new Error(failed); });
+    const s = Math.min(1, 2048 / Math.max(size.w, size.h));
+    const c = document.createElement("canvas");
+    c.width = Math.round(size.w * s);
+    c.height = Math.round(size.h * s);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#FFFFFF"; // JPEG has no transparency, so a circle poster sits on white
+    ctx.fillRect(0, 0, c.width, c.height);
+    if (size.circle) {
+      ctx.beginPath();
+      ctx.arc(c.width / 2, c.height / 2, Math.min(c.width, c.height) / 2, 0, Math.PI * 2);
+      ctx.clip();
+    }
+    const fill = Math.max(c.width / img.width, c.height / img.height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, (c.width - img.width * fill) / 2, (c.height - img.height * fill) / 2, img.width * fill, img.height * fill);
+    const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.9));
+    if (!blob) throw new Error(failed);
+    return blob;
+  };
+
   // Preview size on screen
   const fit = Math.min((stage.w - 32) / PW, (stage.h - 110) / PH, 1.4);
   const cssW = Math.max(120, Math.round(PW * fit));
@@ -699,6 +724,8 @@ export default function PosterStudio({
               </button>
               <p className="text-[11px] text-ink/50 mt-1">No prompt needed: the AI uses the style you picked, and your box exactly as set up in the layout. Press again for another look. Real AI posters take about 30 to 90 seconds.</p>
             </section>
+
+            <FacebookPost getImage={posterJpeg} posterKey={result?.seed} ready={canDownload && !busy} />
 
             {lightText && (
               <p className="text-[11px] rounded-xl border border-primary/10 px-3 py-2 text-ink/70">
