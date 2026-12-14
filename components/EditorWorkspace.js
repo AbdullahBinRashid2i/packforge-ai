@@ -145,6 +145,9 @@ export default function EditorWorkspace() {
   const [projectLoadFailed, setProjectLoadFailed] = useState(false);
   const loadingProjectRef = useRef(false);
   const pendingProjectRef = useRef(null);
+  // Opened from the Post page's "Create post": open the poster maker once the design is in
+  const fromPostRef = useRef(false);
+  const [shapeReady, setShapeReady] = useState(false);
   const savedPosterRef = useRef(null); // { image, caption } for the Post page, saved with the project
 
   // After a saved project finishes loading, the canvas reports history changes.
@@ -207,7 +210,9 @@ export default function EditorWorkspace() {
       if (active) setUser(data.session?.user || null);
     });
 
-    const projectId = new URLSearchParams(window.location.search).get("project");
+    const params = new URLSearchParams(window.location.search);
+    const projectId = params.get("project");
+    fromPostRef.current = Boolean(projectId) && params.get("poster") === "1";
     if (projectId) {
       supabase
         .from("projects")
@@ -381,6 +386,23 @@ export default function EditorWorkspace() {
   const handleOpenPoster = () => {
     setPosterFaces(canvasRef.current?.getBoxFaces?.(900) || null);
     setPosterOpen(true);
+  };
+
+  // Wait for both the box shape and the saved design, so the poster gets the real box
+  useEffect(() => {
+    if (!fromPostRef.current || !shapeReady || !hasGeneratedDesign) return;
+    const t = setTimeout(() => {
+      fromPostRef.current = false;
+      setPosterFaces(canvasRef.current?.getBoxFaces?.(900) || null);
+      setPosterOpen(true);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [shapeReady, hasGeneratedDesign]);
+
+  const handleClosePoster = () => {
+    setPosterOpen(false);
+    // Came from the Post page: closing goes back there, not into the editor
+    if (new URLSearchParams(window.location.search).get("poster") === "1" && savedProjectId) router.push(`/post?project=${savedProjectId}`);
   };
 
   const handleUseInPost = async (poster) => {
@@ -724,6 +746,7 @@ export default function EditorWorkspace() {
   const handleShapeLoaded = useCallback(
     (shape) => {
       setStatusMsg(`Loaded ${shape.name}`);
+      setShapeReady(true);
       // Uploaded die-cut with its own design: put the design on the canvas
       if (shape.artUrl) canvasRef.current?.setArtworkBackground(shape.artUrl);
       if (pendingProjectRef.current) {
@@ -1872,7 +1895,7 @@ export default function EditorWorkspace() {
 
       {posterOpen && (
         <PosterStudio
-          onClose={() => setPosterOpen(false)}
+          onClose={handleClosePoster}
           faces={posterFaces}
           shape={selectedShape}
           boxType={selectedShape?.boxType || baseShape?.boxType}

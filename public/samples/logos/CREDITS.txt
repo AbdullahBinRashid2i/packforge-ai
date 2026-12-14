@@ -1,0 +1,4 @@
+Sample brand logos: made for PackForge (2026-12-14). The brands are made up,
+not real companies. Marks are hand-drawn SVG; text uses Google Fonts under the
+SIL Open Font License (Fraunces, Playfair Display, Cormorant Garamond, Outfit,
+Nunito, DM Sans). Exported as transparent PNG.
