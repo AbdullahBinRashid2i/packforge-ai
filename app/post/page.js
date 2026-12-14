@@ -74,8 +74,13 @@ export default function PostPage() {
     <main className="min-h-screen bg-bg text-ink">
       <SiteHeader />
       <section className="mx-auto max-w-7xl px-5 py-10 sm:px-6">
-        <h1 className="text-3xl font-extrabold sm:text-4xl">Post</h1>
-        <p className="mt-2 text-ink/60">Pick a product, check the caption, then post it to your Facebook Page or schedule it.</p>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-extrabold sm:text-4xl">Post</h1>
+            <p className="mt-2 text-ink/60">Pick a product, make a poster for it, check the caption, then post it to your Facebook Page or schedule it.</p>
+          </div>
+          <Link href="/create" className="inline-flex min-h-11 items-center rounded-full border border-primary/20 bg-white px-5 text-sm font-bold text-primary hover:bg-primary/5">+ New design</Link>
+        </div>
         {message && <StatusMessage className="mt-5">{message}</StatusMessage>}
         {loading ? (
           <div className="mt-8 h-72 animate-pulse rounded-[20px] border border-primary/10 bg-white" aria-label="Loading projects" />
@@ -104,11 +109,10 @@ export default function PostPage() {
               <div className="pf-card overflow-hidden">
                 {image ? <img src={image} alt={`Picture to post for ${picked.name}`} className="max-h-[60vh] w-full object-contain" /> : <p className="p-12 text-center text-sm text-ink/55">{hasPoster ? "Loading the poster…" : "This project has no picture yet."}</p>}
               </div>
-              {!hasPoster && (
-                <p className="mt-3 text-sm text-ink/65">
-                  This is the flat box design. For a better post, <Link href={`/editor?project=${picked.id}`} className="font-semibold text-primary underline">open the editor</Link>, make a poster and press “Use in Post”.
-                </p>
-              )}
+              <Link href={`/editor?project=${picked.id}&poster=1`} className="pf-cta mt-4 inline-flex min-h-11 items-center rounded-full px-6 text-sm font-bold">
+                {hasPoster ? "Make a new post picture" : "Create post"}
+              </Link>
+              {!hasPoster && <p className="mt-2 text-sm text-ink/65">This is the flat box design. “Create post” turns it into a poster of the real box, ready to post.</p>}
             </div>
             <div className="pf-card p-5">
               <FacebookPost getImage={() => toJpeg(image)} posterKey={picked.id} draft={picked.posterCaption || picked.name} ready={Boolean(image)} />

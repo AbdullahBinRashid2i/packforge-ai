@@ -3,12 +3,11 @@ import SiteHeader from "../components/site/SiteHeader";
 import SiteFooter from "../components/site/SiteFooter";
 import StartLink from "../components/site/StartLink";
 import HomeScene from "../components/home/HomeScene";
-import { PLANS } from "../lib/plans";
 
 // Home page: a sunlit kitchen with a shelf of cans, bottles and jars and a
 // counter of boxes (components/home/KitchenShelf.js). Every product can be
 // picked up and turned; scrolling opens the boxes. Below: how it works, what
-// you can pack, the plans, and one last nudge to start.
+// you can pack, and one last nudge to start.
 const STEPS = [
   { title: "Pick your pack", text: "A box, a can, a bottle or a jar. Every one is a real die-cut you can set to any size." },
   { title: "Say what it is", text: "One line about your product. Add your logo and photo, or let the AI make them." },
@@ -102,26 +101,6 @@ export default function HomePage() {
                 </li>
               ))}
             </ul>
-          </div>
-        </section>
-
-        {/* Plans teaser */}
-        <section className="mx-auto max-w-7xl px-5 py-20 sm:px-6">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div>
-              <p className="text-sm font-bold uppercase tracking-widest text-primary">Plans</p>
-              <h2 className="mt-3 text-3xl font-extrabold sm:text-4xl">Free to try. Simple when you grow.</h2>
-            </div>
-            <Link href="/pricing" className="inline-flex items-center gap-2 font-bold text-primary hover:underline">Compare plans <Arrow /></Link>
-          </div>
-          <div className="mt-10 grid gap-5 md:grid-cols-3">
-            {PLANS.map((p) => (
-              <Link key={p.id} href="/pricing" className={`pf-card pf-lift block p-6 ${p.popular ? "ring-2 ring-primary" : ""}`}>
-                <p className="font-extrabold">{p.name}</p>
-                <p className="mt-2"><span className="text-4xl font-extrabold">${p.price}</span> <span className="text-sm text-ink/55">{p.price ? "/ month" : "forever"}</span></p>
-                <p className="mt-2 text-sm text-ink/65">{p.credits} AI credits {p.period === "once" ? "in total" : "a month"} · {p.blurb}</p>
-              </Link>
-            ))}
           </div>
         </section>
 
