@@ -476,7 +476,11 @@ export default function KitchenShelf() {
         if (o.isMesh) o.userData.item = def.id;
       });
       scene.add(pivot);
+      // Real size, flaps and hang tabs included (built.height leaves those out)
+      pivot.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(built.group);
       const it = {
+        bounds: { y0: bb.min.y, h: bb.max.y - bb.min.y, w: Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) },
         def,
         pivot,
         built,
@@ -679,12 +683,16 @@ export default function KitchenShelf() {
         homeWorld(it, tmp);
         tmp.y += it.hover * 8 * layout.s;
 
-        // Where it floats when chosen: the middle of the screen, a little
-        // in front of the veil, big enough to see the label
+        // Where it floats when chosen: centred on the screen, a little in
+        // front of the veil, small enough to stay clear of the menu bar
         const fd = CAM_D * 0.42;
-        const visH = 2 * (CAM_D - fd) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-        const fScale = (visH * (layout.wide ? 0.5 : 0.42)) / Math.max(it.built.height, it.built.radius * 2.2);
-        focusPos.set(0, 120 - (it.built.height * fScale) / 2 + Math.sin(t * 1.4) * 4, fd + 40);
+        const fz = fd + 40;
+        const visH = 2 * (CAM_D - fz) * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+        const { y0, h: bh, w: bw } = it.bounds;
+        const fScale = (visH * (layout.wide ? 0.44 : 0.36)) / Math.max(bh, bw * 1.1);
+        // the height the camera looks at, at that depth (camera 120 -> target 40)
+        const midY = 120 - 80 * ((CAM_D - fz) / CAM_D);
+        focusPos.set(0, midY - (y0 + bh / 2) * fScale + Math.sin(t * 1.4) * 4, fz);
         if (layout.wide) focusPos.x = 0;
         const k = ease(it.focus);
         it.pivot.position.lerpVectors(tmp, focusPos, k);

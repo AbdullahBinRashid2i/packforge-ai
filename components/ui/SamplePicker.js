@@ -4,24 +4,18 @@
 // without their own files. Picking one goes through the same take(file)
 // as an upload (same checks, same logo clean-up).
 export const SAMPLE_LOGOS = [
-  { src: "/samples/logos/oakline-coffee.png", name: "Oakline Coffee" },
-  { src: "/samples/logos/sunny-grove.png", name: "Sunny Grove" },
-  { src: "/samples/logos/bloom-and-co.png", name: "Bloom & Co" },
-  { src: "/samples/logos/northpeak.png", name: "Northpeak" },
-  { src: "/samples/logos/kiwi-kitchen.png", name: "Kiwi Kitchen" },
-  { src: "/samples/logos/atlas-foods.png", name: "Atlas Foods" },
+  { src: "/samples/logos/nordcrest-coffee.png", name: "Nordcrest Coffee" },
+  { src: "/samples/logos/cocoa-lune.png", name: "Cocoa Lune" },
+  { src: "/samples/logos/hearth-and-grain.png", name: "Hearth & Grain" },
+  { src: "/samples/logos/palmyra-dates.png", name: "Palmyra Dates" },
+  { src: "/samples/logos/saffra-spice.png", name: "Saffra Spice" },
+  { src: "/samples/logos/sundial-citrus.png", name: "Sundial Citrus" },
+  { src: "/samples/logos/bramble-and-bee.png", name: "Bramble & Bee" },
+  { src: "/samples/logos/mistleaf-tea.png", name: "Mistleaf Tea" },
 ];
 
-export const SAMPLE_PRODUCTS = [
-  { src: "/samples/products/coffee.png", name: "Coffee" },
-  { src: "/samples/products/chocolate.png", name: "Chocolate" },
-  { src: "/samples/products/cookies.png", name: "Cookies" },
-  { src: "/samples/products/dates.png", name: "Dates" },
-  { src: "/samples/products/spice.png", name: "Spice" },
-  { src: "/samples/products/orange.png", name: "Orange" },
-  { src: "/samples/products/nuts.png", name: "Nuts" },
-  { src: "/samples/products/chips.png", name: "Chips" },
-];
+// No sample product photos for now (new ones will be added later).
+export const SAMPLE_PRODUCTS = [];
 
 async function sampleToFile({ src, name }) {
   const res = await fetch(src);
@@ -37,7 +31,7 @@ async function sampleToFile({ src, name }) {
  */
 export default function SamplePicker({ kind, take, onError, onAiMakes, aiSelected = false, compact = false }) {
   const list = kind === "logo" ? SAMPLE_LOGOS : SAMPLE_PRODUCTS;
-  const box = compact ? "h-9 w-9 rounded-lg" : "h-12 w-12 rounded-xl";
+  const box = compact ? "h-9 w-9 rounded-lg" : "h-10 w-10 rounded-xl";
 
   const pick = async (s) => {
     try {
@@ -50,7 +44,7 @@ export default function SamplePicker({ kind, take, onError, onAiMakes, aiSelecte
   return (
     <div className={compact ? "space-y-1" : "space-y-1.5"}>
       <p className={`${compact ? "text-[10px]" : "text-xs"} font-semibold text-ink/50`}>
-        {kind === "logo" ? "No logo? Try a sample:" : "No photo? Try a sample, or let the AI make one:"}
+        {kind === "logo" ? "No logo? Try a sample:" : list.length ? "No photo? Try a sample, or let the AI make one:" : "No photo? Let the AI make one:"}
       </p>
       <div className="flex flex-wrap gap-1.5">
         {onAiMakes && (
@@ -60,7 +54,7 @@ export default function SamplePicker({ kind, take, onError, onAiMakes, aiSelecte
             aria-pressed={aiSelected}
             title="No picture: the AI creates the product image for you"
             className={`${box} flex shrink-0 items-center justify-center border text-center font-bold leading-tight cursor-pointer ${
-              compact ? "text-[8px]" : "text-[10px]"
+              compact ? "text-[8px]" : "text-[9px]"
             } ${aiSelected ? "border-primary bg-primary/10 text-primary" : "border-primary/15 bg-white text-ink/70 hover:border-primary"}`}
           >
             AI makes it
@@ -73,7 +67,7 @@ export default function SamplePicker({ kind, take, onError, onAiMakes, aiSelecte
             onClick={() => pick(s)}
             title={`Use sample: ${s.name}`}
             aria-label={`Use sample ${kind}: ${s.name}`}
-            className={`${box} shrink-0 overflow-hidden border border-primary/15 bg-white p-1 hover:border-primary cursor-pointer`}
+            className={`${box} shrink-0 overflow-hidden border border-primary/15 bg-white p-1.5 hover:border-primary cursor-pointer`}
           >
             <img src={s.src} alt="" className="h-full w-full object-contain" />
           </button>
