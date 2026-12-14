@@ -109,7 +109,12 @@ $$;
 
 revoke execute on function public.credit_period_start(public.plans), public.my_plan(), public.use_ai(), public.refund_ai()
   from public, anon;
-grant execute on function public.my_plan(), public.use_ai(), public.refund_ai() to authenticated;
+grant execute on function public.my_plan(), public.use_ai() to authenticated;
+-- refund_ai() gives a credit back, so a logged-in user must never call it
+-- themselves (they could refund every credit they use). The app does not call
+-- it. To give a user credits back, lower "used" in the ai_credits table.
+revoke execute on function public.refund_ai() from authenticated;
+grant execute on function public.refund_ai() to service_role;
 
 -- 6. To give someone a paid plan (example, change the email):
 -- update public.subscriptions set plan = 'premium', status = 'active',
