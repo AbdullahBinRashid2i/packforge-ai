@@ -29,8 +29,8 @@ export default function LightingControls({ value, onChange, disabled = false }) 
                 onClick={() => set({ angle: d.angle })}
                 className={`rounded-lg border px-2 py-1.5 text-xs transition ${
                   active
-                    ? "border-primary bg-primary text-white"
-                    : "border-slate-200 bg-white text-slate-700 hover:border-primary/50"
+                    ? "border-violet-600 bg-violet-600 text-white"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-violet-400"
                 } disabled:opacity-40`}
               >
                 {d.label}
@@ -53,7 +53,7 @@ export default function LightingControls({ value, onChange, disabled = false }) 
           value={Math.round(v.angle)}
           disabled={disabled}
           onChange={(e) => set({ angle: Number(e.target.value) })}
-          className="accent-primary"
+          className="accent-violet-600"
         />
       </label>
 
@@ -70,7 +70,7 @@ export default function LightingControls({ value, onChange, disabled = false }) 
           value={pct}
           disabled={disabled}
           onChange={(e) => set({ strength: Number(e.target.value) / 100 })}
-          className="accent-primary"
+          className="accent-violet-600"
         />
       </label>
 

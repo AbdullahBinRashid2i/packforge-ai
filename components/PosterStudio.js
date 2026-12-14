@@ -462,7 +462,6 @@ export default function PosterStudio({
       setNote(err?.message || "The AI could not make the poster right now.");
     }
     setBusy(false);
-    window.dispatchEvent(new Event("pf-credits"));
   };
 
   const fileBase = (info.productName || "poster").replace(/[^\w-]+/g, "-").toLowerCase();
@@ -666,7 +665,7 @@ export default function PosterStudio({
                 onPointerMove={onAngleMove}
                 onPointerUp={onAngleUp}
                 onPointerCancel={onAngleUp}
-                className={`w-full h-[190px] rounded-xl bg-[#F6EEE2] ${handle ? "cursor-grab active:cursor-grabbing" : "opacity-50"}`}
+                className={`w-full h-[190px] rounded-xl bg-gradient-to-b from-[#FBFAFF] to-[#ECE8F8] ${handle ? "cursor-grab active:cursor-grabbing" : "opacity-50"}`}
                 style={{ touchAction: "none" }}
                 aria-label="Drag to turn the product"
               />

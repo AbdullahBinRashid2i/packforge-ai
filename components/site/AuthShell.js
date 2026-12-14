@@ -10,7 +10,7 @@ export default function AuthShell({ title, subtitle, children }) {
         <Logo dark />
         <div className="mx-auto w-full max-w-[520px]">
           <div className="pf-glass rounded-[28px] p-3">
-            <div className="rounded-[22px] bg-[#FBF5EC]">
+            <div className="rounded-[22px] bg-gradient-to-b from-white to-[#ECE7FB]">
               <HeroBox height={380} />
             </div>
           </div>

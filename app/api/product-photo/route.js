@@ -21,7 +21,7 @@ export async function POST(request) {
       return NextResponse.json({ error: "Please upload a PNG or JPEG product photo under 5 MB." }, { status: 400 });
     }
     // Background removal runs by itself on uploads, so it does not use up an AI design
-    const limitError = await checkLimits(request, auth.user, "product-photo", 12, action !== "remove-bg", action === "remove-bg" ? null : "enhance");
+    const limitError = await checkLimits(request, auth.user, "product-photo", 12, action !== "remove-bg");
     if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
     const light = {
       angle: Number(lighting?.angle) || -125,
