@@ -35,11 +35,15 @@ const STEPS = [
   { id: 2, label: "Describe", hint: "Words, style, colour" },
   { id: 3, label: "Nutrition", hint: "Optional label" },
 ];
+// Each idea names the product, who buys it and the mood, so the AI has a
+// clear theme, palette and style to work from.
 const PROMPT_IDEAS = [
-  "Golden butter biscuits for a family bakery",
-  "Calm herbal green tea, premium feel",
-  "Fun strawberry cereal for kids",
-  "Dark chocolate truffles gift box",
+  "Medjool dates gift box for Ramadan, gold and deep green",
+  "Single-origin coffee beans, dark roast, bold modern look",
+  "Organic chamomile tea for calm evenings, soft pastels",
+  "Crunchy chocolate chip cookies for kids, bright and playful",
+  "Spicy masala potato chips, hot reds, street-food energy",
+  "Dark chocolate truffles gift box, black and gold, luxury",
 ];
 const LIGHTING_PRESETS = [
   { name: "Original", brightness: 0, contrast: 0, saturation: 0, hue: 0 },
