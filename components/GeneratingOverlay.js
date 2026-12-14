@@ -5,6 +5,7 @@
 // the sheet, and a line of text says what is happening right now.
 import { useEffect, useState } from "react";
 import { getSvgTextForShape } from "../lib/dielines/boxModel";
+import { cleanSvg } from "../lib/security/cleanSvg";
 
 const STEPS = [
   "Reading your description",
@@ -36,7 +37,10 @@ export default function GeneratingOverlay({ shape, active }) {
     if (!active) return;
     let gone = false;
     getSvgTextForShape(shape)
-      .then((t) => !gone && setSvg(t ? traceable(t) : null))
+      .then((t) => {
+        const safe = cleanSvg(t);
+        if (!gone) setSvg(safe ? traceable(safe) : null);
+      })
       .catch(() => {});
     return () => {
       gone = true;

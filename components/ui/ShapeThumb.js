@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { cleanSvg } from "../../lib/security/cleanSvg";
 
 // Small preview of a die-cut template for the "Box shapes" cards.
 // The template SVGs are drawn at full print size with 1-unit strokes, so as a
@@ -21,8 +22,7 @@ export default function ShapeThumb({ src, className = "" }) {
       .then((res) => (res.ok ? res.text() : ""))
       .then((text) => {
         // Only our own template files are loaded here; keep the <svg> element only.
-        const match = text.match(/<svg[\s\S]*<\/svg>/i);
-        const clean = match ? match[0].replace(/<script[\s\S]*?<\/script>/gi, "") : "";
+        const clean = cleanSvg(text);
         cache.set(src, clean);
         if (active) setSvg(clean);
       })
