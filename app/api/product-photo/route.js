@@ -20,6 +20,9 @@ export async function POST(request) {
     if (typeof imageDataUrl !== "string" || imageDataUrl.length > 7 * 1024 * 1024 || !PHOTO_URL.test(imageDataUrl)) {
       return NextResponse.json({ error: "Please upload a PNG or JPEG product photo under 5 MB." }, { status: 400 });
     }
+    if (!["remove-bg", "relight", "angles"].includes(action)) {
+      return NextResponse.json({ error: "Unknown action." }, { status: 400 });
+    }
     // Background removal runs by itself on uploads, so it does not use up an AI design
     const limitError = await checkLimits(request, auth.user, "product-photo", 12, action !== "remove-bg", action === "remove-bg" ? null : "enhance");
     if (limitError) return NextResponse.json({ error: limitError.error }, { status: limitError.status });
@@ -31,8 +34,7 @@ export async function POST(request) {
     let result;
     if (action === "remove-bg") result = await removeProductBackground({ imageDataUrl });
     else if (action === "relight") result = await relightProductAi({ imageDataUrl, lighting: light });
-    else if (action === "angles") result = await productAnglesAi({ imageDataUrl, lighting: light });
-    else return NextResponse.json({ error: "Unknown action." }, { status: 400 });
+    else result = await productAnglesAi({ imageDataUrl, lighting: light });
 
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status || 500 });
     return NextResponse.json(result);
