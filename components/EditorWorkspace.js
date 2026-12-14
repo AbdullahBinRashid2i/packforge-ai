@@ -31,6 +31,8 @@ import NutritionLabelForm from "./NutritionLabelForm";
 import { defaultNutrition } from "../lib/nutritionLabel";
 
 // Load Fabric.js canvas only in the browser (never on the server)
+import GeneratingOverlay from "./GeneratingOverlay";
+import PlanBadge from "./site/PlanBadge";
 const EditorCanvas = dynamic(() => import("./EditorCanvas"), {
   ssr: false,
   loading: () => (
@@ -131,6 +133,10 @@ export default function EditorWorkspace() {
   const [pendingUserAssets, setPendingUserAssets] = useState(null);
   const [pendingAiMode, setPendingAiMode] = useState(null);
   const [user, setUser] = useState(null);
+  // The plan badge re-reads the credits left once an AI design is done
+  useEffect(() => {
+    if (!aiLoading) window.dispatchEvent(new Event("pf-credits"));
+  }, [aiLoading]);
   const [saving, setSaving] = useState(false);
   const [savedProjectId, setSavedProjectId] = useState(null);
   // True when the design has changes that are not saved yet
@@ -1004,10 +1010,7 @@ export default function EditorWorkspace() {
             {saving ? "Saving…" : "Save"}
           </button>
           {user ? (
-            <>
-              <Link href="/projects" className="px-3 py-2 rounded-full text-ink/70 text-sm font-semibold hover:bg-panel hover:text-primary">My projects</Link>
-              <button type="button" onClick={handleLogout} className="px-3 py-2 rounded-full text-ink/70 text-sm font-semibold hover:bg-panel hover:text-primary cursor-pointer">Log out</button>
-            </>
+            <PlanBadge user={user} onLogout={handleLogout} compact />
           ) : (
             <Link href="/login" className="px-3 py-2 rounded-full text-ink/70 text-sm font-semibold hover:bg-panel hover:text-primary">Log in</Link>
           )}
@@ -1196,10 +1199,6 @@ export default function EditorWorkspace() {
                 {aiPrompt.length}/300
               </span>
             </div>
-            <p className="text-[11px] text-ink/70">
-              AI creates the background, product art, logo, and all panel text
-              automatically.
-            </p>
 
             <div className="relative">
               <textarea
@@ -1275,7 +1274,63 @@ export default function EditorWorkspace() {
               </button>
               </ImageDropZone>
             </div>
-            <p className="-mt-1 text-[10px] text-ink/45">Click, drag a file, or point at a button and press Ctrl+V.</p>
+            <button
+              type="button"
+              disabled={aiLoading}
+              onClick={() => handleGenerateArtwork(0)}
+              className="pf-cta w-full py-3 px-4 rounded-full text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait"
+            >
+              {aiLoading && (
+                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+              )}
+              {aiLoading ? "Designing options..." : hasGeneratedDesign ? "Generate again" : "Generate design"}
+            </button>
+
+            {/* Shown as soon as an AI result exists, so closing "Choose your front"
+                early never strands a paid AI design */}
+            {(hasGeneratedDesign || aiDesignPack) && (
+              <div className="space-y-1.5">
+                <div className="bg-white rounded-[12px] p-2.5 border border-primary/15 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={aiLoading || !aiDesignPack}
+                    onClick={async () => {
+                      setChooseFrontOpen(true);
+                      if (frontOptions.length === 0 && aiDesignPack) {
+                        await buildFrontOptionsBatch(
+                          aiDesignPack,
+                          pendingUserAssets,
+                          aiDesignPack.seed || makeSeed(),
+                          []
+                        );
+                      }
+                    }}
+                    className="py-1.5 px-2 rounded-[12px] bg-panel text-primary text-xs font-semibold hover:bg-primary/10 cursor-pointer disabled:opacity-50"
+                  >
+                    {hasGeneratedDesign ? "Switch front" : "Choose front"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceMode("edit")}
+                    className="py-1.5 px-2 rounded-[12px] bg-primary text-white text-xs font-semibold hover:opacity-90 cursor-pointer"
+                  >
+                    Edit layers →
+                  </button>
+                </div>
+                {aiColorInfo && (
+                  <p className="text-[11px] text-ink/75 px-1">
+                    Color: <strong className="text-ink">{aiColorInfo.label}</strong>{" "}
+                    {aiColorInfo.sourceLabel}
+                  </p>
+                )}
+              </div>
+            )}
+            <details className="group rounded-[12px] border border-primary/10 bg-white/70 open:bg-white">
+              <summary className="flex cursor-pointer list-none items-center justify-between px-3 py-2.5 text-xs font-semibold text-ink/75 hover:text-primary">
+                <span>More options <span className="font-normal text-ink/50">· style, colour, samples</span></span>
+                <svg viewBox="0 0 24 24" className="h-4 w-4 transition group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+              </summary>
+              <div className="space-y-3 border-t border-primary/10 px-3 pb-3 pt-3">
             <SamplePicker compact kind="logo" take={aiLogoInput.take} onError={setErrorMsg} />
             <SamplePicker
               compact
@@ -1426,84 +1481,8 @@ export default function EditorWorkspace() {
                 })}
               </div>
             </div>
-
-            <button
-              type="button"
-              disabled={aiLoading}
-              onClick={() => handleGenerateArtwork(0)}
-              className="pf-cta w-full py-3 px-4 rounded-full text-sm font-bold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait"
-            >
-              {aiLoading && (
-                <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-              )}
-              {aiLoading ? "Designing options..." : hasGeneratedDesign ? "Generate again" : "Generate design"}
-            </button>
-
-            {/* Shown as soon as an AI result exists, so closing "Choose your front"
-                early never strands a paid AI design */}
-            {(hasGeneratedDesign || aiDesignPack) && (
-              <div className="space-y-1.5">
-                <div className="bg-white rounded-[12px] p-2.5 border border-primary/15 grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={aiLoading || !aiDesignPack}
-                    onClick={async () => {
-                      setChooseFrontOpen(true);
-                      if (frontOptions.length === 0 && aiDesignPack) {
-                        await buildFrontOptionsBatch(
-                          aiDesignPack,
-                          pendingUserAssets,
-                          aiDesignPack.seed || makeSeed(),
-                          []
-                        );
-                      }
-                    }}
-                    className="py-1.5 px-2 rounded-[12px] bg-panel text-primary text-xs font-semibold hover:bg-primary/10 cursor-pointer disabled:opacity-50"
-                  >
-                    {hasGeneratedDesign ? "Switch front" : "Choose front"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setWorkspaceMode("edit")}
-                    className="py-1.5 px-2 rounded-[12px] bg-primary text-white text-xs font-semibold hover:opacity-90 cursor-pointer"
-                  >
-                    Edit layers →
-                  </button>
-                </div>
-                {aiColorInfo && (
-                  <p className="text-[11px] text-ink/75 px-1">
-                    Color: <strong className="text-ink">{aiColorInfo.label}</strong>{" "}
-                    {aiColorInfo.sourceLabel}
-                  </p>
-                )}
               </div>
-            )}
-
-            {/* Standalone AI Vector Element (SVG) generator */}
-            <div className="border-t border-primary/10 pt-3 space-y-2">
-              <div className="text-xs font-semibold text-primary">
-                + Add AI Vector Element (SVG)
-              </div>
-              <div className="flex gap-1.5">
-                <input
-                  type="text"
-                  value={vectorPrompt}
-                  onChange={(e) => setVectorPrompt(e.target.value)}
-                  placeholder="e.g. gold seal, milk splash, stars"
-                  maxLength={120}
-                  className="flex-1 min-w-0 rounded-[10px] border border-primary/20 bg-white px-2.5 py-1.5 text-xs text-ink placeholder:text-ink/45 focus:outline-none focus:border-primary"
-                />
-                <VoiceButton size="sm" value={vectorPrompt} maxLength={120} onText={setVectorPrompt} />
-                <button
-                  type="button"
-                  disabled={vectorLoading}
-                  onClick={handleAddVectorElement}
-                  className="px-3 py-1.5 rounded-[10px] bg-primary text-white text-xs font-semibold hover:opacity-90 disabled:opacity-60 cursor-pointer shrink-0"
-                >
-                  {vectorLoading ? "..." : "Add"}
-                </button>
-              </div>
-            </div>
+            </details>
           </div>
           )}
 
@@ -1515,7 +1494,7 @@ export default function EditorWorkspace() {
           className={
             isEdit
               ? "absolute inset-0"
-              : "order-1 lg:order-2 flex flex-col items-center gap-3 min-w-0"
+              : "relative order-1 lg:order-2 flex flex-col items-center gap-3 min-w-0"
           }
         >
           {/* Toolbar: Photoshop Tools (Select / Hand / Zoom) + Undo/Redo + Zoom (AI Designer only) */}
@@ -1664,6 +1643,9 @@ export default function EditorWorkspace() {
               <button type="button" onClick={() => setErrorMsg(null)} className="shrink-0 font-semibold underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus" aria-label="Dismiss error">Dismiss</button>
             </div>
           )}
+
+          {/* While the AI works: a light traces the die-cut, with status text */}
+          {!isEdit && <GeneratingOverlay shape={selectedShape} active={aiLoading} />}
 
           {/* Fabric.js Canvas */}
           <EditorCanvas

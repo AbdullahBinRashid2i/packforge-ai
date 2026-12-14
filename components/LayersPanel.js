@@ -260,7 +260,7 @@ export default function LayersPanel({
 
             {/* Merge the photo into the design: light, glow, ground shadow, colour */}
             {onMergeImage && (
-              <div className="rounded-[12px] border border-primary/15 bg-gradient-to-br from-primary/5 to-accent/5 p-3 space-y-2.5">
+              <div className="rounded-[12px] border border-primary/15 bg-primary/5 p-3 space-y-2.5">
                 <div className="text-[11px] font-semibold text-primary">Blend into the design</div>
                 {!selectedItem.merge ? (
                   <>
@@ -273,7 +273,7 @@ export default function LayersPanel({
                         const { light, ...rest } = DEFAULT_MERGE;
                         onMergeImage(rest);
                       }}
-                      className="pf-press w-full py-2 rounded-[10px] text-xs font-semibold text-white bg-gradient-to-r from-primary to-accent hover:opacity-90 cursor-pointer"
+                      className="pf-press w-full py-2 rounded-[10px] text-xs font-semibold text-white bg-primary hover:opacity-90 cursor-pointer"
                     >
                       Merge into design
                     </button>
