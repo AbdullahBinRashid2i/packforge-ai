@@ -5,10 +5,9 @@
 // - Hover a product: it lifts a little and glows.
 // - Click it: it floats to the middle of the screen. Drag to turn it round,
 //   click it again (or press Esc) to put it back.
-// - Scroll down: the boxes open (their lids and tucks unfold), scroll up: they close.
 // - Press and drag a box: it slides along the counter under the pointer.
-// The boxes are the same fold models the app prints (lib/dielines), so they
-// open exactly like the 3D preview in the editor.
+// The boxes are the same fold models the app prints (lib/dielines). They stay
+// closed: no opening on scroll or click, only turning.
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import * as THREE from "three";
@@ -127,7 +126,10 @@ function stoneTexture() {
 // The printed label: wraps the front part of the pack (thetaLen radians,
 // centred on the front), with the artwork cropped so it is never stretched.
 function labelBand(radius, height, y, tex, envMap, opts = {}) {
-  const thetaLen = opts.theta ?? Math.PI * 1.4;
+  let thetaLen = opts.theta ?? Math.PI * 1.4;
+  // fit: size the wrap to the artwork's own shape, so the whole design shows
+  // (nothing cropped off the top or bottom) and ends cleanly on both sides
+  if (opts.fit && tex?.image) thetaLen = ((tex.image.width / tex.image.height) * height) / radius;
   const geo = new THREE.CylinderGeometry(radius, radius, height, 96, 1, true, -thetaLen / 2, thetaLen);
   if (tex?.image) {
     const want = (radius * thetaLen) / height;
@@ -214,7 +216,7 @@ function buildJar(tex, envMap, liquidColor, lidColor) {
   const fill = new THREE.MeshStandardMaterial({ color: liquidColor, roughness: 0.4, envMap, envMapIntensity: 0.3 });
   g.add(lathe([[0, 0], [r - 4, 0], [r, 4], [r, h - 10], [r - 6, h - 2], [r - 6, h], [0, h]], glass));
   g.add(lathe([[0, 2], [r - 5, 2], [r - 2, 6], [r - 2, h - 18], [0, h - 18]], fill));
-  g.add(labelBand(r + 0.4, 66, 45, tex, envMap, { theta: Math.PI * 1.15 }));
+  g.add(labelBand(r + 0.4, 76, 46, tex, envMap, { fit: true }));
   const lid = new THREE.MeshStandardMaterial({ color: lidColor, roughness: 0.6, metalness: 0.4, envMap, envMapIntensity: 0.45 });
   g.add(lathe([[0, h - 4], [r - 3, h - 4], [r - 1, h - 2], [r - 1, h + 14], [r - 4, h + 17], [0, h + 17]], lid));
   return { group: g, height: h + 17, radius: r };
@@ -325,7 +327,7 @@ async function makeBox(item, envMap) {
 }
 
 // ---------- The component ----------
-export default function KitchenShelf({ scrollRef }) {
+export default function KitchenShelf() {
   const mountRef = useRef(null);
   const tipRef = useRef(null);
   const apiRef = useRef(null);
@@ -343,7 +345,6 @@ export default function KitchenShelf({ scrollRef }) {
       setWebglOk(false);
       return;
     }
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     // Neutral tone mapping keeps the label colours true (ACES washed them out)
@@ -485,7 +486,6 @@ export default function KitchenShelf({ scrollRef }) {
         focus: 0,
         spin: new THREE.Euler(0, home.rot || 0, 0),
         userRot: { x: 0, y: 0 },
-        open: 0,
         mats: [],
       };
       built.group.traverse((o) => {
@@ -652,18 +652,6 @@ export default function KitchenShelf({ scrollRef }) {
     canvas.addEventListener("pointerleave", onLeave);
     window.addEventListener("keydown", onKey);
 
-    // ---------- Scroll: open and close the boxes ----------
-    let scrollOpen = 0;
-    const readScroll = () => {
-      const el = scrollRef?.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const range = Math.max(1, r.height - window.innerHeight);
-      scrollOpen = clamp(-r.top / (range * 0.8), 0, 1);
-    };
-    readScroll();
-    window.addEventListener("scroll", readScroll, { passive: true });
-
     // ---------- Animation ----------
     const clock = new THREE.Clock();
     const tmp = new THREE.Vector3();
@@ -706,7 +694,6 @@ export default function KitchenShelf({ scrollRef }) {
         it.pivot.scale.setScalar(sNow + (fScale - sNow) * k);
 
         // Turning: home angle on the shelf, the user's angle when chosen
-        if (isF && !press && !reduceMotion) it.userRot.y += dt * 0.25;
         eTarget.set(isF ? it.userRot.x : 0, isF ? it.userRot.y + (it.home.rot || 0) * 0.2 : (it.home.rot || 0) + it.hover * 0.15, 0);
         qTarget.setFromEuler(eTarget);
         it.pivot.quaternion.slerp(qTarget, 1 - Math.exp(-10 * dt));
@@ -718,16 +705,6 @@ export default function KitchenShelf({ scrollRef }) {
           m.emissive.copy(warm);
           m.emissiveIntensity = glow;
         }
-
-        // Boxes: open with the scroll; a chosen box opens a little more
-        if (it.built.box) {
-          const target = Math.max(scrollOpen, isF ? 0.15 : 0);
-          const next = damp(it.open, target, 6, dt);
-          if (Math.abs(next - it.open) > 0.0005) {
-            it.open = next;
-            poseBoxOpen(it.built.box, it.built.box.model, it.open);
-          }
-        }
       }
       renderer.render(scene, camera);
     };
@@ -738,7 +715,6 @@ export default function KitchenShelf({ scrollRef }) {
       cancelAnimationFrame(raf);
       ro.disconnect();
       io.disconnect();
-      window.removeEventListener("scroll", readScroll);
       window.removeEventListener("keydown", onKey);
       canvas.removeEventListener("pointerdown", onDown);
       canvas.removeEventListener("pointermove", onMove);
@@ -759,7 +735,7 @@ export default function KitchenShelf({ scrollRef }) {
       renderer.dispose();
       canvas.remove();
     };
-  }, [scrollRef]);
+  }, []);
 
   if (!webglOk) return null;
 
