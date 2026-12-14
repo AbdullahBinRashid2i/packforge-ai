@@ -30,6 +30,7 @@ import { getSupabaseAuthHeaders, getSupabaseBrowserClient } from "../lib/supabas
 import { BOX_SHAPES, SHAPE_GROUPS, getBoxShapeById, getShapesInGroup } from "../lib/boxShapes";
 import NutritionLabelForm from "./NutritionLabelForm";
 import { defaultNutrition } from "../lib/nutritionLabel";
+import { buildEditorState, readEditorState } from "../lib/projectState";
 
 // Load Fabric.js canvas only in the browser (never on the server)
 import GeneratingOverlay from "./GeneratingOverlay";
@@ -145,6 +146,7 @@ export default function EditorWorkspace() {
   const [projectLoadFailed, setProjectLoadFailed] = useState(false);
   const loadingProjectRef = useRef(false);
   const pendingProjectRef = useRef(null);
+  const loadedShapeIdRef = useRef(null); // id of the die-cut now on the canvas
   // Opened from the Post page's "Create post": open the poster maker once the design is in
   const fromPostRef = useRef(false);
   const [shapeReady, setShapeReady] = useState(false);
@@ -226,7 +228,29 @@ export default function EditorWorkspace() {
             return;
           }
           setSavedProjectId(data.id);
-          if (!applyLoadedProject(data)) pendingProjectRef.current = data;
+          // Put back the box, size, prompt and style picks first. The canvas is
+          // filled only once that box's die-cut has loaded, or the box would
+          // swap under the saved design.
+          const saved = readEditorState(data.canvas_json);
+          if (saved) {
+            setAiPrompt(saved.prompt);
+            if (saved.style) setAiStyle(saved.style);
+            if (saved.colorChoice) setAiColorChoice(saved.colorChoice);
+            setUseMagicPrompt(saved.useMagicPrompt);
+            setEnhancedPrompt(saved.enhancedPrompt);
+            if (saved.enhancedPrompt) setShowEnhancedPrompt(true);
+            if (saved.lighting) setUserLighting(saved.lighting);
+            if (saved.baseShape) setBaseShape(saved.baseShape);
+            if (saved.sizeDims) setSizeDims(saved.sizeDims);
+            setDielineId(saved.dielineId);
+          }
+          const shapeId = saved?.shape?.id || null;
+          if (shapeId && loadedShapeIdRef.current !== shapeId) {
+            pendingProjectRef.current = { ...data, shapeId };
+            setSelectedShape(saved.shape);
+          } else if (!applyLoadedProject(data)) {
+            pendingProjectRef.current = data;
+          }
         });
     }
 
@@ -262,6 +286,10 @@ export default function EditorWorkspace() {
         fabric,
         flatDimensions,
         bgColor,
+        editor: buildEditorState({
+          selectedShape, baseShape, sizeDims, dielineId, flatDimensions,
+          aiPrompt, aiStyle, aiColorChoice, useMagicPrompt, enhancedPrompt, userLighting,
+        }),
         ...(projectJson ? { projectJson } : {}),
         ...(savedPosterRef.current ? { poster: savedPosterRef.current } : {}),
       },
@@ -747,13 +775,17 @@ export default function EditorWorkspace() {
     (shape) => {
       setStatusMsg(`Loaded ${shape.name}`);
       setShapeReady(true);
-      // Uploaded die-cut with its own design: put the design on the canvas
-      if (shape.artUrl) canvasRef.current?.setArtworkBackground(shape.artUrl);
-      if (pendingProjectRef.current) {
+      loadedShapeIdRef.current = shape?.id || null;
+      // A saved project waits for its own box, not whichever box loaded first
+      const waitingFor = pendingProjectRef.current?.shapeId;
+      if (pendingProjectRef.current && (!waitingFor || waitingFor === shape?.id)) {
         const project = pendingProjectRef.current;
         pendingProjectRef.current = null;
         applyLoadedProject(project);
       }
+      // Uploaded die-cut with its own design: put the design on the canvas
+      // (not when a saved project is opening: its own canvas already has it)
+      else if (shape.artUrl) canvasRef.current?.setArtworkBackground(shape.artUrl);
       const pending = pendingSetupRef.current;
       if (pending && pending.prompt) {
         pendingSetupRef.current = null;
