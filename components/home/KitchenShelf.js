@@ -142,12 +142,10 @@ function labelBand(radius, height, y, tex, envMap, opts = {}) {
   }
   const mat = new THREE.MeshPhysicalMaterial({
     map: tex,
-    roughness: opts.roughness ?? 0.42,
+    roughness: opts.roughness ?? 0.82,
     metalness: opts.metalness ?? 0,
-    clearcoat: opts.clearcoat ?? 0.6,
-    clearcoatRoughness: 0.15,
     envMap,
-    envMapIntensity: opts.env ?? 0.55,
+    envMapIntensity: opts.env ?? 0.25,
     side: THREE.DoubleSide,
   });
   const m = new THREE.Mesh(geo, mat);
@@ -166,9 +164,9 @@ function lathe(points, mat, segs = 72) {
 function buildCan(tex, envMap) {
   const g = new THREE.Group();
   const r = 33, h = 122;
-  const metal = new THREE.MeshStandardMaterial({ color: 0xd9d6d0, metalness: 0.9, roughness: 0.28, envMap, envMapIntensity: 1.1 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0xc9c5bd, metalness: 0.75, roughness: 0.5, envMap, envMapIntensity: 0.5 });
   g.add(lathe([[0, 0], [26, 0], [31, 2], [r, 8], [r, h - 12], [28, h - 4], [27, h], [24, h + 0.5], [0, h - 2]], metal));
-  g.add(labelBand(r + 0.3, h - 22, 8 + (h - 22) / 2 + 2, tex, envMap, { roughness: 0.3, metalness: 0.25, env: 1, theta: Math.PI * 1.75 }));
+  g.add(labelBand(r + 0.3, h - 22, 8 + (h - 22) / 2 + 2, tex, envMap, { roughness: 0.62, metalness: 0.1, env: 0.35, theta: Math.PI * 1.75 }));
   // ring pull
   const pull = new THREE.Mesh(new THREE.TorusGeometry(6, 1.4, 8, 24), metal);
   pull.rotation.x = Math.PI / 2;
@@ -182,23 +180,21 @@ function buildBottle(tex, envMap, liquidColor, glassColor) {
   const r = 32;
   const glass = new THREE.MeshPhysicalMaterial({
     color: glassColor,
-    roughness: 0.08,
+    roughness: 0.3,
     metalness: 0,
-    clearcoat: 1,
-    clearcoatRoughness: 0.04,
     envMap,
-    envMapIntensity: 1.4,
+    envMapIntensity: 0.45,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.7,
   });
-  const liquid = new THREE.MeshStandardMaterial({ color: liquidColor, roughness: 0.2, envMap, envMapIntensity: 0.6 });
+  const liquid = new THREE.MeshStandardMaterial({ color: liquidColor, roughness: 0.45, envMap, envMapIntensity: 0.3 });
   const outline = [[0, 0], [r - 3, 0], [r, 3], [r, 150], [r - 4, 168], [13, 190], [11, 205], [12, 212], [12, 222], [0, 222]];
   const glassMesh = lathe(outline, glass);
   glassMesh.castShadow = true;
   g.add(glassMesh);
   g.add(lathe([[0, 2], [r - 4, 2], [r - 2, 6], [r - 2, 148], [r - 6, 164], [10, 186], [0, 186]], liquid));
   g.add(labelBand(r + 0.4, 96, 82, tex, envMap, { theta: Math.PI * 1.35 }));
-  const cap = new THREE.MeshStandardMaterial({ color: 0x2a1d14, roughness: 0.45, metalness: 0.3, envMap });
+  const cap = new THREE.MeshStandardMaterial({ color: 0x2a1d14, roughness: 0.75, metalness: 0.1, envMap });
   const c = lathe([[0, 212], [13, 212], [13.5, 236], [0, 236]], cap);
   g.add(c);
   return { group: g, height: 236, radius: r };
@@ -209,19 +205,17 @@ function buildJar(tex, envMap, liquidColor, lidColor) {
   const r = 42, h = 96;
   const glass = new THREE.MeshPhysicalMaterial({
     color: 0xfff6e8,
-    roughness: 0.06,
-    clearcoat: 1,
-    clearcoatRoughness: 0.03,
+    roughness: 0.3,
     envMap,
-    envMapIntensity: 1.3,
+    envMapIntensity: 0.4,
     transparent: true,
-    opacity: 0.35,
+    opacity: 0.3,
   });
-  const fill = new THREE.MeshPhysicalMaterial({ color: liquidColor, roughness: 0.18, clearcoat: 0.8, envMap, envMapIntensity: 0.7 });
+  const fill = new THREE.MeshStandardMaterial({ color: liquidColor, roughness: 0.4, envMap, envMapIntensity: 0.3 });
   g.add(lathe([[0, 0], [r - 4, 0], [r, 4], [r, h - 10], [r - 6, h - 2], [r - 6, h], [0, h]], glass));
   g.add(lathe([[0, 2], [r - 5, 2], [r - 2, 6], [r - 2, h - 18], [0, h - 18]], fill));
-  g.add(labelBand(r + 0.4, 66, 45, tex, envMap, { roughness: 0.55, clearcoat: 0.2, theta: Math.PI * 1.15 }));
-  const lid = new THREE.MeshStandardMaterial({ color: lidColor, roughness: 0.35, metalness: 0.65, envMap, envMapIntensity: 1 });
+  g.add(labelBand(r + 0.4, 66, 45, tex, envMap, { theta: Math.PI * 1.15 }));
+  const lid = new THREE.MeshStandardMaterial({ color: lidColor, roughness: 0.6, metalness: 0.4, envMap, envMapIntensity: 0.45 });
   g.add(lathe([[0, h - 4], [r - 3, h - 4], [r - 1, h - 2], [r - 1, h + 14], [r - 4, h + 17], [0, h + 17]], lid));
   return { group: g, height: h + 17, radius: r };
 }
@@ -316,7 +310,7 @@ async function makeBox(item, envMap) {
   if (!cut.ok) return null;
   const art = await boxSheetArt(cut.model, item);
   const textures = await buildTextures(cut.model, cut.svgText, art);
-  const box = buildBox(cut.model, textures, "glossy", envMap);
+  const box = buildBox(cut.model, textures, "plain", envMap);
   box.textures = textures;
   box.model = cut.model;
   box.root.traverse((o) => {
@@ -352,8 +346,9 @@ export default function KitchenShelf({ scrollRef }) {
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    // Neutral tone mapping keeps the label colours true (ACES washed them out)
+    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMappingExposure = 0.95;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     const canvas = renderer.domElement;
@@ -370,28 +365,30 @@ export default function KitchenShelf({ scrollRef }) {
     camera.lookAt(0, 40, 0);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envMap = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const envMap = pmrem.fromScene(new RoomEnvironment(), 0.08).texture;
     pmrem.dispose();
 
     // Warm late-afternoon sun from the upper left, soft fill from the room
-    scene.add(new THREE.HemisphereLight(0xfff1dc, 0x8a5a36, 1.1));
-    const sun = new THREE.DirectionalLight(0xffd29a, 3.2);
-    sun.position.set(-700, 650, 700);
+    // Low warm sun through the window on the left (same side as the light on
+    // the wall photo), a weak bounce from the room, nothing shiny.
+    scene.add(new THREE.HemisphereLight(0xfff4e6, 0x6b4428, 0.55));
+    const sun = new THREE.DirectionalLight(0xffdcae, 3.4);
+    sun.position.set(-900, 520, 520);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0004;
     sun.shadow.radius = 5;
     Object.assign(sun.shadow.camera, { left: -700, right: 700, top: 600, bottom: -600, near: 10, far: 3000 });
     scene.add(sun);
-    const fill = new THREE.DirectionalLight(0xffe7cc, 0.7);
-    fill.position.set(600, 200, 600);
+    const fill = new THREE.DirectionalLight(0xffeedd, 0.35);
+    fill.position.set(700, 150, 500);
     scene.add(fill);
 
     // Everything that stays in place: shelf, counter, wall shadows
     const world = new THREE.Group();
     scene.add(world);
 
-    const wallShadow = new THREE.Mesh(new THREE.PlaneGeometry(6000, 4000), new THREE.ShadowMaterial({ opacity: 0.22 }));
+    const wallShadow = new THREE.Mesh(new THREE.PlaneGeometry(6000, 4000), new THREE.ShadowMaterial({ opacity: 0.3 }));
     wallShadow.position.z = -75;
     wallShadow.receiveShadow = true;
     world.add(wallShadow);
@@ -447,16 +444,17 @@ export default function KitchenShelf({ scrollRef }) {
       const wide = w >= 900;
       // Wide screens: the words sit on the left, the scene on the right.
       // Phones: the words on top, the scene below.
-      const areaW = wide ? visW * 0.56 : visW * 0.96;
-      const areaH = wide ? visH * 0.84 : visH * 0.56;
-      const s = Math.min(areaW / CONTENT.w, areaH / CONTENT.h, 1.35);
+      // The scene sits back a little, so it reads as a room and not a close-up
+      const areaW = wide ? visW * 0.46 : visW * 0.86;
+      const areaH = wide ? visH * 0.66 : visH * 0.48;
+      const s = Math.min(areaW / CONTENT.w, areaH / CONTENT.h, 1.05);
       Object.assign(layout, {
         s,
         wide,
         visH,
         visW,
-        ox: wide ? visW * 0.2 : 0,
-        oy: (wide ? -visH * 0.02 : -visH * 0.2) - CONTENT.cy * s + 40,
+        ox: wide ? visW * 0.21 : 0,
+        oy: (wide ? -visH * 0.06 : -visH * 0.2) - CONTENT.cy * s + 40,
       });
       world.scale.setScalar(s);
       world.position.set(layout.ox, layout.oy, 0);
@@ -715,7 +713,7 @@ export default function KitchenShelf({ scrollRef }) {
         it.pivot.renderOrder = isF ? 10 : 0;
 
         // Warm glow on hover
-        const glow = it.hover * 0.22 + (isF ? 0.04 : 0);
+        const glow = it.hover * 0.12;
         for (const m of it.mats) {
           m.emissive.copy(warm);
           m.emissiveIntensity = glow;
