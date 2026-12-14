@@ -10,6 +10,7 @@ import PreviewModal from "./PreviewModal";
 import ExportModal from "./ExportModal";
 import ChooseFrontModal from "./ChooseFrontModal";
 import BoxSizeDesigner, { buildLocalDieCut, checkBoxSize } from "./BoxSizeDesigner";
+import UploadDieCut from "./UploadDieCut";
 import EditModeOverlay from "./EditModeOverlay";
 import ProductPhotoStudio from "./ProductPhotoStudio";
 import PosterStudio from "./PosterStudio";
@@ -723,6 +724,8 @@ export default function EditorWorkspace() {
   const handleShapeLoaded = useCallback(
     (shape) => {
       setStatusMsg(`Loaded ${shape.name}`);
+      // Uploaded die-cut with its own design: put the design on the canvas
+      if (shape.artUrl) canvasRef.current?.setArtworkBackground(shape.artUrl);
       if (pendingProjectRef.current) {
         const project = pendingProjectRef.current;
         pendingProjectRef.current = null;
@@ -1153,6 +1156,23 @@ export default function EditorWorkspace() {
             </div>
             </div>
             ))}
+
+            <div className="mb-3">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink/50 mb-1.5">Upload a die-cut</p>
+              <UploadDieCut
+                compact
+                selectedId={selectedShape?.id}
+                onError={setErrorMsg}
+                onSelect={(shape) => {
+                  const s = shape || BOX_SHAPES[0];
+                  setDielineId(null);
+                  setFlatDimensions(s.flatDimensions || null);
+                  setSelectedShape(s);
+                  setBaseShape(s);
+                  setSizeDims(s.size || s.defaultSize);
+                }}
+              />
+            </div>
           </div>
 
           {/* Box size (custom mm): sliders + exact mm + live 3D box */}

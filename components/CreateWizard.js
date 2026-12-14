@@ -14,6 +14,7 @@ import { BOX_SHAPES, SHAPE_GROUPS, getShapesInGroup } from "../lib/boxShapes";
 import { describeSize } from "../lib/dielines/boxTypes";
 import BoxSizeDesigner, { buildLocalDieCut, checkBoxSize } from "./BoxSizeDesigner";
 import Box3D from "./Box3D";
+import UploadDieCut from "./UploadDieCut";
 import SiteHeader from "./site/SiteHeader";
 import NutritionLabelForm from "./NutritionLabelForm";
 import { defaultNutrition, NUTRITION_FORMATS } from "../lib/nutritionLabel";
@@ -136,6 +137,27 @@ export default function CreateWizard() {
     setSizeDims(shape.defaultSize);
     setSizeIsCustom(false);
     setErrorMsg(null);
+  };
+
+  // Uploaded die-cut (or null = back to the first box) from the Upload tab
+  const handlePickUpload = (shape) => {
+    const s = shape || BOX_SHAPES[0];
+    setBaseShape(s);
+    setSelectedShape(s);
+    setFlatDimensions(s.flatDimensions);
+    setSizeDims(s.size || s.defaultSize);
+    setSizeIsCustom(false);
+    setErrorMsg(null);
+  };
+
+  // An upload that already has its design: go straight to the editor with it
+  const openUploadInEditor = () => {
+    try {
+      sessionStorage.setItem("packforge_setup", JSON.stringify({ selectedShape, flatDimensions }));
+      router.push("/editor?from=create");
+    } catch {
+      setErrorMsg("This design is too big to pass to the editor. Try a smaller picture.");
+    }
   };
 
   // Slider / mm box changed: redraw the die-cut right away when we can
@@ -336,7 +358,30 @@ export default function CreateWizard() {
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={shapeGroup === "upload"}
+                    onClick={() => setShapeGroup("upload")}
+                    className={`flex-1 whitespace-nowrap rounded-full px-3 py-2 text-sm font-semibold transition cursor-pointer ${shapeGroup === "upload" ? "bg-white text-primary shadow-sm" : "text-ink/60 hover:text-ink"}`}
+                  >
+                    Upload
+                  </button>
                 </div>
+                {shapeGroup === "upload" ? (
+                  <div className="space-y-3">
+                    <UploadDieCut selectedId={selectedShape?.id} onSelect={handlePickUpload} onError={setErrorMsg} />
+                    {selectedShape?.uploaded && selectedShape.artUrl && selectedShape.id !== "upload-draft" && (
+                      <button
+                        type="button"
+                        onClick={openUploadInEditor}
+                        className="w-full rounded-full border border-primary/25 px-4 py-2.5 text-sm font-semibold text-primary hover:bg-primary/5 cursor-pointer"
+                      >
+                        Open in editor with my design
+                      </button>
+                    )}
+                  </div>
+                ) : (<>
                 <div role="radiogroup" aria-label="Pack shape" className="flex flex-col gap-2.5">
                   {getShapesInGroup(shapeGroup).map((shape) => {
                     const active = baseShape?.id === shape.id;
@@ -391,6 +436,7 @@ export default function CreateWizard() {
                     </div>
                   )}
                 </div>
+                </>)}
               </div>
             )}
 
@@ -757,6 +803,8 @@ export default function CreateWizard() {
                   width={Number(sizeDims.width) || 50}
                   height={Number(sizeDims.height) || 150}
                   boxType={baseShape?.boxType}
+                  shape={selectedShape?.uploaded ? selectedShape : null}
+                  sheetUrl={selectedShape?.artUrl || null}
                   size={previewH}
                 />
               </div>
