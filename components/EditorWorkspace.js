@@ -754,8 +754,11 @@ export default function EditorWorkspace() {
       }
       // Built-in shapes are looked up by id, so /create and /editor always
       // load the exact same die-cut file. Custom sizes keep their own SVG.
+      // Preserve an uploaded complete design (artUrl) on top of either.
       const builtIn = getBoxShapeById(setup.selectedShape?.id);
-      const shape = builtIn || (setup.selectedShape?.svgText ? setup.selectedShape : BOX_SHAPES[0]);
+      const base = builtIn || (setup.selectedShape?.svgText ? setup.selectedShape : BOX_SHAPES[0]);
+      const artUrl = setup.designDataUrl || setup.selectedShape?.artUrl || null;
+      const shape = artUrl ? { ...base, artUrl } : base;
       setFlatDimensions(
         builtIn ? builtIn.flatDimensions : setup.flatDimensions || shape.flatDimensions || null
       );
@@ -778,6 +781,7 @@ export default function EditorWorkspace() {
       loadedShapeIdRef.current = shape?.id || null;
       // A saved project waits for its own box, not whichever box loaded first
       const waitingFor = pendingProjectRef.current?.shapeId;
+      let artReady = null;
       if (pendingProjectRef.current && (!waitingFor || waitingFor === shape?.id)) {
         const project = pendingProjectRef.current;
         pendingProjectRef.current = null;
@@ -785,7 +789,7 @@ export default function EditorWorkspace() {
       }
       // Uploaded die-cut with its own design: put the design on the canvas
       // (not when a saved project is opening: its own canvas already has it)
-      else if (shape.artUrl) canvasRef.current?.setArtworkBackground(shape.artUrl);
+      else if (shape.artUrl) artReady = canvasRef.current?.setArtworkBackground(shape.artUrl);
       const pending = pendingSetupRef.current;
       if (pending && pending.prompt) {
         pendingSetupRef.current = null;
@@ -799,6 +803,15 @@ export default function EditorWorkspace() {
           productUrl: pending.productDataUrl || null,
           lighting: pending.lighting || null,
         });
+      } else if (pending) {
+        pendingSetupRef.current = null;
+        if (shape.artUrl) {
+          setHasGeneratedDesign(true);
+          // No AI run here, so put the nutrition label on once the design is in
+          const label = pendingNutritionRef.current;
+          pendingNutritionRef.current = null;
+          if (label) Promise.resolve(artReady).then(() => canvasRef.current?.setNutritionLabel(label));
+        }
       }
     },
     [runFullGeneration, applyLoadedProject]
