@@ -7,6 +7,7 @@ import Link from "next/link";
 import StatusMessage from "./ui/StatusMessage";
 import ImageDropZone, { useImageTake } from "./ui/ImageDropZone";
 import VoiceButton from "./ui/VoiceButton";
+import SamplePicker from "./ui/SamplePicker";
 import { getSupabaseAuthHeaders } from "../lib/supabase/browser";
 import { PALETTES } from "../lib/palettes";
 import { BOX_SHAPES, SHAPE_GROUPS, getShapesInGroup } from "../lib/boxShapes";
@@ -45,6 +46,13 @@ const PROMPT_IDEAS = [
   "Spicy masala potato chips, hot reds, street-food energy",
   "Dark chocolate truffles gift box, black and gold, luxury",
 ];
+const LIGHTING_PRESETS = [
+  { name: "Original", brightness: 0, contrast: 0, saturation: 0, hue: 0 },
+  { name: "Studio", brightness: 0.1, contrast: 0.12, saturation: 0.05, hue: 0 },
+  { name: "Warm", brightness: 0.06, contrast: 0.08, saturation: 0.14, hue: 0.05 },
+  { name: "Cool", brightness: 0.05, contrast: 0.1, saturation: -0.06, hue: -0.08 },
+  { name: "Pop", brightness: 0.04, contrast: 0.2, saturation: 0.22, hue: 0 },
+];
 
 // Shrink large raster designs so they stay crisp for the 3D mockup (2048px)
 // while fitting comfortably inside sessionStorage when opening the editor.
@@ -80,6 +88,8 @@ function prepareDesignImage(dataUrl, file) {
 export default function CreateWizard() {
   const router = useRouter();
   const designInputRef = useRef(null);
+  const logoInputRef = useRef(null);
+  const productInputRef = useRef(null);
 
   const [selectedShape, setSelectedShape] = useState(BOX_SHAPES[0]);
   const [flatDimensions, setFlatDimensions] = useState(BOX_SHAPES[0].flatDimensions);
@@ -93,6 +103,12 @@ export default function CreateWizard() {
 
   const [designDataUrl, setDesignDataUrl] = useState(null);
   const [designName, setDesignName] = useState("");
+  const [logoDataUrl, setLogoDataUrl] = useState(null);
+  const [logoName, setLogoName] = useState("");
+  const [productDataUrl, setProductDataUrl] = useState(null);
+  const [productName, setProductName] = useState("");
+  const [lightingPreset, setLightingPreset] = useState(LIGHTING_PRESETS[0]);
+  const [relighting, setRelighting] = useState(false);
 
   const [prompt, setPrompt] = useState("");
   const [style, setStyle] = useState("Modern");
@@ -118,6 +134,33 @@ export default function CreateWizard() {
     if (shape) handlePickShape(shape);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Logo and product photo: pick a file, drag and drop, or paste (Ctrl+V / Paste button).
+  // Same rules as before: logo PNG/JPG/SVG up to 2 MB, photo PNG/JPG up to 3 MB.
+  const logoInput = useImageTake({
+    rules: { types: ["png", "jpeg", "svg"], maxMb: 2, what: "logo" },
+    onImage: async (url, name) => {
+      // Take a plain background (white card etc.) off the logo
+      let clean = url;
+      try {
+        const { cleanUpLogo } = await import("../lib/logoCleanup");
+        clean = (await cleanUpLogo(url, { relight: false })).url;
+      } catch {
+        clean = url;
+      }
+      setLogoDataUrl(clean);
+      setLogoName(name);
+    },
+    onError: setErrorMsg,
+  });
+  const productInput = useImageTake({
+    rules: { types: ["png", "jpeg"], maxMb: 3, what: "product photo" },
+    onImage: (url, name) => {
+      setProductDataUrl(url);
+      setProductName(name);
+    },
+    onError: setErrorMsg,
+  });
 
   // Complete flat packaging design: pick a file, drag and drop, or paste (Ctrl+V).
   // Wraps straight onto the 3D mockup and opens on the editor canvas.
@@ -212,6 +255,34 @@ export default function CreateWizard() {
     }
   };
 
+  const handleAIRelight = async () => {
+    if (!productDataUrl) return;
+    setErrorMsg(null);
+    setRelighting(true);
+    try {
+      const res = await fetch("/api/relight", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(await getSupabaseAuthHeaders()) },
+        body: JSON.stringify({
+          imageDataUrl: productDataUrl,
+          style,
+          lighting: lightingPreset.name === "Original" ? "Studio Bright" : lightingPreset.name,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data?.error || "Could not adjust product lighting.");
+        return;
+      }
+      setProductDataUrl(data.imageUrl);
+      setLightingPreset(LIGHTING_PRESETS[0]);
+    } catch {
+      setErrorMsg("Could not adjust product lighting right now.");
+    } finally {
+      setRelighting(false);
+    }
+  };
+
   const openDesignInEditor = (nutritionData = nutrition) => {
     const activeArt = designDataUrl || selectedShape?.artUrl || null;
     if (!activeArt) return;
@@ -256,6 +327,8 @@ export default function CreateWizard() {
           style,
           colorChoice,
           useMagicPrompt,
+          // A finished design replaces these, so send them only without one
+          ...(designDataUrl ? {} : { logoDataUrl, productDataUrl, lighting: lightingPreset }),
           nutrition: nutritionData,
         })
       );
@@ -546,6 +619,144 @@ export default function CreateWizard() {
                   )}
                 </ImageDropZone>
 
+                {!designDataUrl && (
+                  <div className="space-y-6">
+                    <p className="text-sm text-ink/60">
+                      No finished design? Add your logo and a product photo, or pick a sample, and the AI puts them on the box.
+                    </p>
+                <input
+                  ref={logoInputRef}
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.svg,image/png,image/jpeg,image/svg+xml"
+                  onChange={logoInput.fromInput}
+                  className="hidden"
+                />
+                <input
+                  ref={productInputRef}
+                  type="file"
+                  accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+                  onChange={productInput.fromInput}
+                  className="hidden"
+                />
+
+                {[
+                  {
+                    key: "logo",
+                    title: "Brand logo",
+                    help: "PNG, JPG or SVG, up to 2 MB",
+                    url: logoDataUrl,
+                    name: logoName,
+                    pick: () => logoInputRef.current?.click(),
+                    input: logoInput,
+                    clear: () => { setLogoDataUrl(null); setLogoName(""); },
+                    icon: <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12L4 7.5" />,
+                  },
+                  {
+                    key: "product",
+                    title: "Product photo",
+                    help: "PNG or JPG, up to 3 MB",
+                    url: productDataUrl,
+                    name: productName,
+                    pick: () => productInputRef.current?.click(),
+                    input: productInput,
+                    clear: () => { setProductDataUrl(null); setProductName(""); },
+                    icon: <><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><circle cx="9" cy="10" r="1.8" /><path d="M20.5 16l-5-5-9 8.5" /></>,
+                  },
+                ].map((u) => (
+                  <ImageDropZone
+                    key={u.key}
+                    take={u.input.take}
+                    onError={setErrorMsg}
+                    what={u.title.toLowerCase()}
+                    dropLabel={`Drop your ${u.title.toLowerCase()} here`}
+                    className="rounded-2xl border border-primary/10 p-4"
+                  >
+                    <div className="flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={u.pick}
+                        className={`flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl transition cursor-pointer ${
+                          u.url ? "bg-panel" : "border-2 border-dashed border-primary/25 bg-panel/60 text-primary hover:border-primary"
+                        }`}
+                        aria-label={u.url ? `Change ${u.title.toLowerCase()}` : `Upload ${u.title.toLowerCase()}`}
+                      >
+                        {u.url ? (
+                          <img
+                            src={u.url}
+                            alt={u.name}
+                            className="max-h-full max-w-full object-contain p-1.5"
+                            style={u.key === "product" ? { filter: `brightness(${1 + lightingPreset.brightness}) contrast(${1 + lightingPreset.contrast}) saturate(${1 + lightingPreset.saturation})` } : undefined}
+                          />
+                        ) : (
+                          <svg viewBox="0 0 24 24" className="h-7 w-7" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{u.icon}</svg>
+                        )}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-bold">{u.title}</p>
+                        <p className="truncate text-sm text-ink/55">{u.url ? u.name : u.help}</p>
+                        <p className="truncate text-xs text-ink/40">Drag a file here, or point here and press Ctrl+V</p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <button type="button" onClick={u.pick} className="rounded-full border border-primary/20 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/5 cursor-pointer">
+                          {u.url ? "Change" : "Upload"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={u.input.paste}
+                          title={`Paste a copied image as your ${u.title.toLowerCase()}`}
+                          className="rounded-full border border-primary/20 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/5 cursor-pointer"
+                        >
+                          Paste
+                        </button>
+                        {u.url && (
+                          <button type="button" onClick={u.clear} className="rounded-full px-3 py-2 text-sm font-semibold text-error hover:bg-error/10 cursor-pointer">
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mt-3">
+                      <SamplePicker
+                        kind={u.key}
+                        take={u.input.take}
+                        onError={setErrorMsg}
+                        onAiMakes={u.key === "product" ? u.clear : undefined}
+                        aiSelected={u.key === "product" && !u.url}
+                      />
+                    </div>
+
+                    {u.key === "product" && u.url && (
+                      <div className="mt-4 space-y-3 border-t border-primary/10 pt-4">
+                        <p className="text-sm font-semibold">Lighting</p>
+                        <div className="flex flex-wrap gap-2">
+                          {LIGHTING_PRESETS.map((p) => (
+                            <button
+                              key={p.name}
+                              type="button"
+                              onClick={() => setLightingPreset(p)}
+                              aria-pressed={lightingPreset.name === p.name}
+                              className="pf-option rounded-full px-4 py-1.5 text-sm font-semibold"
+                            >
+                              {p.name}
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={relighting}
+                          onClick={handleAIRelight}
+                          className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/15 disabled:opacity-60 cursor-pointer"
+                        >
+                          {relighting ? "Matching studio lighting…" : "AI: match lighting and clean the background"}
+                        </button>
+                      </div>
+                    )}
+                  </ImageDropZone>
+                ))}
+                  </div>
+                )}
+
                 {designDataUrl && (
                   <button
                     type="button"
@@ -763,7 +974,7 @@ export default function CreateWizard() {
                   onClick={() => setStep((s) => s + 1)}
                   className="inline-flex min-h-12 items-center gap-2 rounded-full bg-ink px-7 text-sm font-bold text-white hover:bg-ink/85 cursor-pointer"
                 >
-                  {step === 1 && !designDataUrl ? "Skip" : "Next"} →
+                  {step === 1 && !designDataUrl && !logoDataUrl && !productDataUrl ? "Skip" : "Next"} →
                 </button>
               ) : (
                 <button key="submit" type="submit" className="pf-cta inline-flex min-h-12 items-center gap-2 rounded-full px-8 text-base font-bold cursor-pointer">
@@ -816,7 +1027,9 @@ export default function CreateWizard() {
               </dd>
               <dt className="text-ink/55">Design</dt>
               <dd className="truncate text-right font-semibold" title={designName || undefined}>
-                {designDataUrl ? designName || "Uploaded" : "AI makes it"}
+                {designDataUrl
+                  ? designName || "Uploaded"
+                  : [logoDataUrl && "Logo", productDataUrl && "Photo"].filter(Boolean).join(" + ") || "AI makes it"}
               </dd>
               <dt className="text-ink/55">Nutrition label</dt>
               <dd className="text-right font-semibold">
