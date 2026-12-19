@@ -11,7 +11,8 @@ export default function Box3DCss({
   width = 50,
   height = 150,
   images = null,
-  color = "#EADBC0", // plain card / kraft look until there is a design
+  sheetUrl = null,
+  color = "#FAF6EE", // plain card look matching Box3DViewer until there is a design
   topFlipped = false,
   boxType = null,
   size = 260,
@@ -23,6 +24,7 @@ export default function Box3DCss({
   const [rot, setRot] = useState({ x: -18, y: -35 });
   const dragRef = useRef(null);
   const idleRef = useRef(true);
+  const idleTimerRef = useRef(null);
   const reduceMotionRef = useRef(false);
 
   useEffect(() => {
@@ -50,6 +52,10 @@ export default function Box3DCss({
 
   const onPointerDown = (e) => {
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    if (idleTimerRef.current) {
+      clearTimeout(idleTimerRef.current);
+      idleTimerRef.current = null;
+    }
     dragRef.current = { x: e.clientX, y: e.clientY };
     idleRef.current = false;
   };
@@ -65,11 +71,19 @@ export default function Box3DCss({
   };
   const onPointerUp = () => {
     dragRef.current = null;
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
     // Wait a moment before spinning again so the user can look
-    setTimeout(() => {
+    idleTimerRef.current = setTimeout(() => {
+      idleTimerRef.current = null;
       if (!dragRef.current) idleRef.current = true;
     }, 2500);
   };
+
+  useEffect(() => {
+    return () => {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    };
+  }, []);
 
   const L = Math.max(1, Number(length) || 1);
   const W = Math.max(1, Number(width) || 1);
@@ -82,12 +96,12 @@ export default function Box3DCss({
   const tabH = hasHangTab ? Math.min(h * 0.28, l * 0.45) : 0;
 
   const faces = [
-    { key: "front", fw: l, fh: h, t: `translateZ(${w / 2}px)`, shade: 0 },
-    { key: "back", fw: l, fh: h, t: `rotateY(180deg) translateZ(${w / 2}px)`, shade: 0.16 },
-    { key: "right", fw: w, fh: h, t: `rotateY(90deg) translateZ(${l / 2}px)`, shade: 0.1 },
-    { key: "left", fw: w, fh: h, t: `rotateY(-90deg) translateZ(${l / 2}px)`, shade: 0.1 },
-    { key: "top", fw: l, fh: w, t: `rotateX(90deg) translateZ(${h / 2}px)`, shade: -0.04 },
-    { key: "bottom", fw: l, fh: w, t: `rotateX(-90deg) translateZ(${h / 2}px)`, shade: 0.25 },
+    { key: "front", label: "FRONT", main: true, fw: l, fh: h, t: `translateZ(${w / 2}px)`, shade: 0 },
+    { key: "back", label: "BACK", fw: l, fh: h, t: `rotateY(180deg) translateZ(${w / 2}px)`, shade: 0.16 },
+    { key: "right", label: "RIGHT SIDE", fw: w, fh: h, t: `rotateY(90deg) translateZ(${l / 2}px)`, shade: 0.1 },
+    { key: "left", label: "LEFT SIDE", fw: w, fh: h, t: `rotateY(-90deg) translateZ(${l / 2}px)`, shade: 0.1 },
+    { key: "top", label: "TOP", fw: l, fh: w, t: `rotateX(90deg) translateZ(${h / 2}px)`, shade: -0.04 },
+    { key: "bottom", label: "BOTTOM", fw: l, fh: w, t: `rotateX(-90deg) translateZ(${h / 2}px)`, shade: 0.25 },
   ];
 
   const edge = "rgba(11, 70, 53, 0.28)";
@@ -143,22 +157,48 @@ export default function Box3DCss({
                   transition: anim,
                 }}
               >
-                {img ? (
+                {img || sheetUrl ? (
                   <img
-                    src={img}
+                    src={img || sheetUrl}
                     alt=""
                     draggable={false}
                     className="absolute inset-0 w-full h-full"
-                    style={{ objectFit: "fill", transform: flip ? "rotate(180deg)" : undefined }}
+                    style={{
+                      objectFit: img ? "fill" : "cover",
+                      transform: flip ? "rotate(180deg)" : undefined,
+                    }}
                   />
                 ) : (
                   <div
-                    className="absolute inset-0"
+                    className="absolute inset-0 flex items-center justify-center"
                     style={{
                       background:
                         "linear-gradient(135deg, rgba(255,255,255,0.55), rgba(255,255,255,0) 60%)",
                     }}
-                  />
+                  >
+                    {f.label && f.fw >= 6 && f.fh >= 6 && (() => {
+                      const allowVert = f.fw < f.fh * 0.45 || (!f.main && f.label.length >= 7 && f.fw < f.fh * 0.85);
+                      const charW = Math.max(3.5, f.label.length * 0.72);
+                      const fitH = Math.min(f.fh * 0.42, (f.fw * 0.82) / charW);
+                      const fitV = Math.min(f.fw * 0.42, (f.fh * 0.82) / charW);
+                      const vertical = allowVert && fitV > fitH * 1.12;
+                      const fontSize = Math.max(5, Math.min(18, vertical ? fitV : fitH));
+                      return (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none font-bold uppercase whitespace-nowrap leading-none"
+                          style={{
+                            fontSize: `${fontSize}px`,
+                            letterSpacing: "0.12em",
+                            color: f.main ? "rgba(75,50,195,0.88)" : "rgba(75,50,195,0.72)",
+                            transform: vertical ? "rotate(-90deg)" : undefined,
+                          }}
+                        >
+                          {f.label}
+                        </span>
+                      );
+                    })()}
+                  </div>
                 )}
                 {/* Light and shade so the box reads as 3D */}
                 <div

@@ -15,6 +15,7 @@ import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Box3DCss from "./Box3DCss";
 import { getModelForShape, getSvgTextForShape } from "../lib/dielines/boxModel";
+import { generateDieline } from "../lib/dielines/generateDieline";
 
 const Box3DViewer = dynamic(() => import("./Box3DViewer"), {
   ssr: false,
@@ -29,39 +30,55 @@ const Pack3DViewer = dynamic(() => import("./Pack3DViewer"), {
 export default function Box3D(props) {
   const { shape = null, boxType = null, length, width, height, sheetUrl = null, size = 260, autoRotate = true, className = "" } = props;
 
-  // Which die-cut: an explicit shape wins, else boxType + size
-  const target = useMemo(() => {
-    if (shape) return shape;
-    if (boxType) return { boxType, size: { length: Math.round(length), width: Math.round(width), height: Math.round(height) } };
-    // The Tuck-Top die-cut from the API only exists at 100 x 50 x 150 mm
-    if (Math.round(length) === 100 && Math.round(width) === 50 && Math.round(height) === 150) {
-      return { id: "tuck-top-box", svgUrl: "/templates/tuck-top-api.svg" };
-    }
-    return null;
-  }, [shape, boxType, length, width, height]);
+  // Which die-cut: an explicit shape wins, else boxType + size.
+  // Round dimensions once so target identity only changes on whole-mm steps.
+  const rL = Math.round(length);
+  const rW = Math.round(width);
+  const rH = Math.round(height);
 
-  const model = useMemo(() => {
+  // Compute model + SVG together synchronously when possible (parametric shapes
+  // or shapes that already carry svgText) so the viewer never receives a new
+  // model paired with an old/mismatched SVG mask mid-drag.
+  const resolved = useMemo(() => {
+    const target = shape
+      ? shape
+      : boxType
+        ? { boxType, size: { length: rL, width: rW, height: rH } }
+        : rL === 100 && rW === 50 && rH === 150
+          ? { id: "tuck-top-box", svgUrl: "/templates/tuck-top-api.svg" }
+          : null;
+    if (!target) return { target: null, model: null, svgText: null, needsFetch: false };
     try {
-      return target ? getModelForShape(target) : null;
+      if (target.boxType && !target.svgText) {
+        const r = generateDieline(target.boxType, target.size || target.defaultSize || {});
+        return r.ok
+          ? { target, model: r.model, svgText: r.svgText, needsFetch: false }
+          : { target, model: null, svgText: null, needsFetch: false };
+      }
+      const model = getModelForShape(target);
+      if (!model) return { target, model: null, svgText: null, needsFetch: false };
+      if (target.svgText) return { target, model, svgText: target.svgText, needsFetch: false };
+      return { target, model, svgText: null, needsFetch: Boolean(target.svgUrl) };
     } catch {
-      return null;
+      return { target, model: null, svgText: null, needsFetch: false };
     }
-  }, [target]);
+  }, [shape, boxType, rL, rW, rH]);
 
-  const [svgText, setSvgText] = useState(null);
+  const fetchUrl = resolved.needsFetch ? resolved.target?.svgUrl : null;
+  const [fetched, setFetched] = useState({ url: null, text: null });
   useEffect(() => {
     let cancelled = false;
-    if (!model) {
-      setSvgText(null);
-      return;
-    }
-    getSvgTextForShape(target).then((t) => {
-      if (!cancelled) setSvgText(t);
+    if (!fetchUrl) return;
+    getSvgTextForShape({ svgUrl: fetchUrl }).then((t) => {
+      if (!cancelled) setFetched({ url: fetchUrl, text: t });
     });
     return () => {
       cancelled = true;
     };
-  }, [model, target]);
+  }, [fetchUrl]);
+
+  const model = resolved.model;
+  const svgText = resolved.needsFetch ? (fetched.url === fetchUrl ? fetched.text : null) : resolved.svgText;
 
   if (!model) return <Box3DCss {...props} />;
 

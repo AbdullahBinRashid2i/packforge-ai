@@ -394,8 +394,8 @@ function pouchPoint(model, sx, sy, p) {
   // How far the film bulges out at (a, b)
   const bulge = (bb) => {
     if (sealAll) {
-      const ia = clamp01((a * L - seal) / (L - 2 * seal));
-      const ib = clamp01((bb * H - seal) / (H - 2 * seal));
+      const ia = clamp01((a * L - seal) / Math.max(1, L - 2 * seal));
+      const ib = clamp01((bb * H - seal) / Math.max(1, H - 2 * seal));
       const puff = Math.min(L, H) * 0.07;
       return puff * Math.pow(Math.sin(Math.PI * ia), 0.6) * Math.pow(Math.sin(Math.PI * ib), 0.6);
     }
@@ -622,7 +622,9 @@ export default function Pack3DViewer({
     camera.position.set(200, 120, 400);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const room = new RoomEnvironment();
+    const envTex = pmrem.fromScene(room, 0.04).texture;
+    room.dispose();
     pmrem.dispose();
     scene.add(new THREE.HemisphereLight(0xffffff, 0xd8d0c4, 0.7));
     const key = new THREE.DirectionalLight(0xffffff, 2.4);
@@ -697,7 +699,7 @@ export default function Pack3DViewer({
     };
     tick();
 
-    stateRef.current = { renderer, scene, camera, controls, holder, ground, envTex, pack: null };
+    stateRef.current = { renderer, scene, camera, controls, holder, ground, key, envTex, pack: null };
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
@@ -706,6 +708,8 @@ export default function Pack3DViewer({
       controls.dispose();
       const s = stateRef.current;
       if (s?.pack) disposePack(s.pack);
+      ground.geometry.dispose();
+      ground.material.dispose();
       envTex.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
@@ -741,6 +745,19 @@ export default function Pack3DViewer({
       if (prev) {
         s.holder.remove(prev.root);
         disposePack(prev);
+      }
+      const span = Math.max(model.flatWidth, model.flatHeight, built.vesselInfo?.height || 0);
+      if (s.key) {
+        const sc = s.key.shadow.camera;
+        const pad = Math.max(250, span * 0.85);
+        sc.left = sc.bottom = -pad;
+        sc.right = sc.top = pad;
+        sc.far = Math.max(2000, span * 4);
+        sc.updateProjectionMatrix();
+      }
+      if (!s.lastSpan || Math.abs(span - s.lastSpan) / s.lastSpan > 0.35) {
+        s.userZoomed = false;
+        s.lastSpan = span;
       }
       if (playOnLoad && !playedRef.current) {
         playedRef.current = true;
@@ -793,7 +810,7 @@ export default function Pack3DViewer({
         <div
           role="radiogroup"
           aria-label="Print finish"
-          className="absolute top-2 left-1/2 -translate-x-1/2 flex items-center gap-0.5 rounded-full bg-white/85 backdrop-blur border border-primary/10 shadow-sm p-0.5 text-[11px] font-semibold text-primary"
+          className="absolute top-2 left-1/2 -translate-x-1/2 flex items-center gap-0.5 rounded-full bg-white/85 backdrop-blur border border-primary/10 shadow-sm p-0.5 text-[11px] font-semibold text-primary whitespace-nowrap max-w-[calc(100%-16px)]"
         >
           {Object.entries(FINISHES).map(([id, f]) => (
             <button
@@ -803,18 +820,18 @@ export default function Pack3DViewer({
               aria-checked={finish === id}
               title={f.hint}
               onClick={() => setFinish(id)}
-              className={`px-2.5 py-0.5 rounded-full transition ${finish === id ? "bg-primary text-white" : "hover:bg-primary/10"}`}
+              className={`${compact ? "px-2" : "px-2.5"} py-0.5 rounded-full transition ${finish === id ? "bg-primary text-white" : "hover:bg-primary/10"}`}
             >
               {f.label}
             </button>
           ))}
-          <span className="w-px h-3.5 bg-primary/15 mx-0.5" aria-hidden="true" />
+          <span className="w-px h-3.5 bg-primary/15 mx-0.5 shrink-0" aria-hidden="true" />
           <button
             type="button"
             aria-pressed={showNames}
             title="Show which side is the front, back, sides, top and bottom"
             onClick={() => setNamesOn(!showNames)}
-            className={`px-2.5 py-0.5 rounded-full transition ${showNames ? "bg-accent text-white" : "hover:bg-primary/10"}`}
+            className={`${compact ? "px-2" : "px-2.5"} py-0.5 rounded-full transition ${showNames ? "bg-accent text-white" : "hover:bg-primary/10"}`}
           >
             Names
           </button>

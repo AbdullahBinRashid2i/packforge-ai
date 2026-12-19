@@ -336,7 +336,9 @@ export default function Box3DViewer({
     // Soft room reflections (needed for gloss to shine) + one strong key light
     // so each side of the box gets its own light or shade.
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    const room = new RoomEnvironment();
+    const envTex = pmrem.fromScene(room, 0.04).texture;
+    room.dispose();
     pmrem.dispose();
     scene.add(new THREE.HemisphereLight(0xffffff, 0xd8d0c4, 0.6));
     const key = new THREE.DirectionalLight(0xffffff, 2.6);
@@ -431,7 +433,7 @@ export default function Box3DViewer({
     };
     tick();
 
-    stateRef.current = { renderer, scene, camera, controls, holder, ground, envTex, box: null };
+    stateRef.current = { renderer, scene, camera, controls, holder, ground, key, envTex, box: null };
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
@@ -440,6 +442,8 @@ export default function Box3DViewer({
       controls.dispose();
       const s = stateRef.current;
       if (s?.box) disposeBox(s.box);
+      ground.geometry.dispose();
+      ground.material.dispose();
       envTex.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mount) mount.removeChild(renderer.domElement);
@@ -482,10 +486,21 @@ export default function Box3DViewer({
       // Frame the camera the first time and when the box size jumps a lot
       const size = Math.max(model.size.length, model.size.width, model.size.height);
       const span = Math.max(size, model.flatWidth * 0.55, model.flatHeight * 0.55);
+      if (s.key) {
+        const sc = s.key.shadow.camera;
+        const pad = Math.max(250, span * 1.4);
+        sc.left = sc.bottom = -pad;
+        sc.right = sc.top = pad;
+        sc.far = Math.max(2000, span * 6);
+        sc.updateProjectionMatrix();
+      }
       if (!s.lastSpan || Math.abs(span - s.lastSpan) / s.lastSpan > 0.35) {
         const dir = s.camera.position.clone().normalize();
         // First frame only; after that the auto-frame in tick() takes over
-        if (!s.lastSpan || s.userZoomed) s.camera.position.copy(dir.multiplyScalar(span * 3));
+        if (!s.lastSpan || s.userZoomed) {
+          s.camera.position.copy(dir.multiplyScalar(span * 3));
+          s.userZoomed = false;
+        }
         s.controls.minDistance = span * 1.1;
         s.controls.maxDistance = span * 6;
         s.lastSpan = span;
@@ -536,7 +551,7 @@ export default function Box3DViewer({
         <div
           role="radiogroup"
           aria-label="Print finish"
-          className="absolute top-2 left-1/2 -translate-x-1/2 flex items-center gap-0.5 rounded-full bg-white/85 backdrop-blur border border-primary/10 shadow-sm p-0.5 text-[11px] font-semibold text-primary"
+          className="absolute top-2 left-1/2 -translate-x-1/2 flex items-center gap-0.5 rounded-full bg-white/85 backdrop-blur border border-primary/10 shadow-sm p-0.5 text-[11px] font-semibold text-primary whitespace-nowrap max-w-[calc(100%-16px)]"
         >
           {Object.entries(FINISHES).map(([id, f]) => (
             <button
@@ -546,18 +561,18 @@ export default function Box3DViewer({
               aria-checked={finish === id}
               title={f.hint}
               onClick={() => setFinish(id)}
-              className={`px-2.5 py-0.5 rounded-full transition ${finish === id ? "bg-primary text-white" : "hover:bg-primary/10"}`}
+              className={`${compact ? "px-2" : "px-2.5"} py-0.5 rounded-full transition ${finish === id ? "bg-primary text-white" : "hover:bg-primary/10"}`}
             >
               {f.label}
             </button>
           ))}
-          <span className="w-px h-3.5 bg-primary/15 mx-0.5" aria-hidden="true" />
+          <span className="w-px h-3.5 bg-primary/15 mx-0.5 shrink-0" aria-hidden="true" />
           <button
             type="button"
             aria-pressed={showNames}
             title="Show which side is the front, back, sides, top and bottom"
             onClick={() => setNamesOn(!showNames)}
-            className={`px-2.5 py-0.5 rounded-full transition ${showNames ? "bg-accent text-white" : "hover:bg-primary/10"}`}
+            className={`${compact ? "px-2" : "px-2.5"} py-0.5 rounded-full transition ${showNames ? "bg-accent text-white" : "hover:bg-primary/10"}`}
           >
             Names
           </button>
@@ -657,7 +672,7 @@ export function poseBox(s, p) {
 
 export function disposeBox(box) {
   box.root.traverse((o) => {
-    if (o.isMesh) o.geometry.dispose();
+    if (o.isMesh || o.isLineSegments) o.geometry?.dispose();
   });
   box.materials.forEach((m) => m.dispose());
   box.grain?.dispose();

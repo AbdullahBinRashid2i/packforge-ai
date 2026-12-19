@@ -1271,7 +1271,7 @@ export default function EditorWorkspace() {
                 AI Full Box Design
               </h2>
               <span className="text-[11px] text-ink/60">
-                {aiPrompt.length}/300
+                {aiPrompt.length}/400
               </span>
             </div>
 
